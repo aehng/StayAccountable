@@ -60,8 +60,7 @@ class MonitorService : AccessibilityService() {
     // One piece of screen text and the kinds of view it sits in.
     private class Seen(val text: String, val path: List<String>, val editable: Boolean)
 
-    // The app whose window is waiting to be read; reads are batched so scrolling stays smooth.
-    @Volatile private var pendingApp = ""
+    // Reads are batched so scrolling stays smooth.
     @Volatile private var scheduled = false
     private val read = Runnable {
         scheduled = false
@@ -80,8 +79,7 @@ class MonitorService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val app = event.packageName?.toString() ?: return
-        if (app == packageName || app == "com.android.systemui") return
-        pendingApp = app
+        if (app == packageName || app == SYSTEM_UI) return
         if (!scheduled) {
             scheduled = true
             worker.postDelayed(read, READ_DELAY_MS)
@@ -91,9 +89,10 @@ class MonitorService : AccessibilityService() {
     private fun readScreen() {
         val uid = Repo.uid ?: return
         followApprovals(uid)
-        val app = pendingApp
+        // The window in front decides, not the last event: keyboards and overlays send events too.
         val root = rootInActiveWindow ?: return
-        if (root.packageName?.toString() != app) return
+        val app = root.packageName?.toString() ?: return
+        if (app == packageName || app == SYSTEM_UI) return
         sessions.seen(app, System.currentTimeMillis())?.let(::recordSession)
         Health.alive(this)
         if (SensitiveApps.skip(app, approved)) return
@@ -213,6 +212,7 @@ class MonitorService : AccessibilityService() {
         val processStart = SystemClock.elapsedRealtime()
 
         private const val TAG = "MonitorService"
+        private const val SYSTEM_UI = "com.android.systemui"
         private const val READ_DELAY_MS = 700L
         private const val MAX_NODES = 3000
         private const val RECHECK_DELAY_MS = 4000L
