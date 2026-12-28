@@ -1,0 +1,157 @@
+package com.example.stayaccountable.data
+
+import android.content.Context
+import android.os.Build
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.ktx.auth
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.ktx.firestore
+import com.google.firebase.functions.ktx.functions
+import com.google.firebase.ktx.Firebase
+import java.security.SecureRandom
+import java.util.UUID
+
+/** A detection or status change, as stored under `users/{uid}/events`. */
+data class Event(val kind: String, val word: String, val severity: Int, val app: String, val status: String, val at: Long)
+
+data class Device(val name: String, val state: String, val lastSeen: Long)
+
+/** A person on either end of a partner link. */
+data class Person(val uid: String, val email: String)
+
+/**
+ * All cloud data. Firestore keeps writes made offline and sends them when the phone reconnects,
+ * so there is no separate local queue.
+ */
+object Repo {
+    private val db get() = Firebase.firestore
+    val user get() = Firebase.auth.currentUser
+    val uid get() = user?.uid
+
+    private fun userDoc(uid: String): DocumentReference = db.collection("users").document(uid)
+    private fun me() = uid?.let(::userDoc)
+
+    fun deviceId(context: Context): String {
+        val prefs = context.getSharedPreferences("device", Context.MODE_PRIVATE)
+        return prefs.getString("id", null)
+            ?: UUID.randomUUID().toString().also { prefs.edit().putString("id", it).apply() }
+    }
+
+    private fun deviceName() = "${Build.MANUFACTURER.replaceFirstChar(Char::uppercase)} ${Build.MODEL}"
+
+    fun saveProfile() {
+        val current = user ?: return
+        me()?.set(mapOf("email" to current.email, "name" to (current.displayName ?: current.email)), SetOptions.merge())
+    }
+
+    fun heartbeat(context: Context, state: String) {
+        me()?.collection("devices")?.document(deviceId(context))?.set(
+            mapOf("name" to deviceName(), "platform" to "android", "state" to state, "lastSeen" to FieldValue.serverTimestamp()),
+        )
+    }
+
+    fun recordDetection(context: Context, word: String, severity: Int, app: String) =
+        record(context, mapOf("kind" to "detection", "word" to word, "severity" to severity, "app" to app))
+
+    fun recordStatus(context: Context, status: String) = record(context, mapOf("kind" to "status", "status" to status))
+
+    private fun record(context: Context, fields: Map<String, Any>): Task<DocumentReference>? =
+        me()?.collection("events")?.add(
+            fields + mapOf(
+                "deviceId" to deviceId(context),
+                "at" to System.currentTimeMillis(),
+                "createdAt" to FieldValue.serverTimestamp(),
+            ),
+        )
+
+    fun watchEvents(owner: String, onChange: (List<Event>) -> Unit): ListenerRegistration =
+        userDoc(owner).collection("events").orderBy("at", Query.Direction.DESCENDING).limit(100)
+            .addSnapshotListener { snapshot, _ -> snapshot?.let { s -> onChange(s.documents.map(::toEvent)) } }
+
+    private fun toEvent(doc: DocumentSnapshot) = Event(
+        kind = doc.getString("kind").orEmpty(),
+        word = doc.getString("word").orEmpty(),
+        severity = doc.getLong("severity")?.toInt() ?: 0,
+        app = doc.getString("app").orEmpty(),
+        status = doc.getString("status").orEmpty(),
+        at = doc.getLong("at") ?: 0,
+    )
+
+    fun watchDevices(owner: String, onChange: (List<Device>) -> Unit): ListenerRegistration =
+        userDoc(owner).collection("devices").addSnapshotListener { snapshot, _ ->
+            snapshot?.let { s ->
+                onChange(
+                    s.documents.map {
+                        Device(
+                            it.getString("name").orEmpty(),
+                            it.getString("state").orEmpty(),
+                            it.getTimestamp("lastSeen", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time ?: 0,
+                        )
+                    },
+                )
+            }
+        }
+
+    // Partner linking: I create a code, my partner enters it.
+
+    fun createInvite(): Task<String> {
+        val random = SecureRandom()
+        val code = (1..8).map { CODE_ALPHABET[random.nextInt(CODE_ALPHABET.length)] }.joinToString("")
+        val current = checkNotNull(user)
+        return db.collection("invites").document(code)
+            .set(mapOf("ownerUid" to current.uid, "ownerEmail" to current.email, "createdAt" to FieldValue.serverTimestamp()))
+            .continueWith { it.result; code }
+    }
+
+    /** Becomes the partner of whoever made [code]. Resolves to their email. */
+    fun acceptInvite(code: String): Task<String> {
+        val current = checkNotNull(user)
+        return db.collection("invites").document(code).get().continueWithTask { task ->
+            val invite = task.result
+            val owner = invite.getString("ownerUid") ?: throw IllegalArgumentException("That code does not exist.")
+            require(owner != current.uid) { "That is your own code. Your partner needs to enter it." }
+            val email = invite.getString("ownerEmail").orEmpty()
+            userDoc(owner).collection("partners").document(current.uid)
+                .set(mapOf("email" to current.email, "code" to code, "createdAt" to FieldValue.serverTimestamp()))
+                .continueWithTask { linked ->
+                    linked.result
+                    userDoc(current.uid).collection("watching").document(owner).set(mapOf("email" to email))
+                }
+                .continueWith { it.result; email }
+        }
+    }
+
+    fun watchPartners(onChange: (List<Person>) -> Unit): ListenerRegistration? = watchPeople("partners", onChange)
+
+    fun watchWatching(onChange: (List<Person>) -> Unit): ListenerRegistration? = watchPeople("watching", onChange)
+
+    private fun watchPeople(collection: String, onChange: (List<Person>) -> Unit): ListenerRegistration? =
+        me()?.collection(collection)?.addSnapshotListener { snapshot, _ ->
+            snapshot?.let { s -> onChange(s.documents.map { Person(it.id, it.getString("email").orEmpty()) }) }
+        }
+
+    fun removePartner(partner: String): Task<Void>? = me()?.collection("partners")?.document(partner)?.delete()
+
+    fun stopWatching(owner: String): Task<Void>? {
+        val mine = uid ?: return null
+        return Tasks.whenAll(
+            userDoc(owner).collection("partners").document(mine).delete(),
+            userDoc(mine).collection("watching").document(owner).delete(),
+        )
+    }
+
+    fun deleteAccount(): Task<Void> = Firebase.functions.getHttpsCallable("deleteAccount").call().continueWith {
+        it.result
+        Firebase.auth.signOut()
+        null
+    }
+
+    // Letters and digits that are hard to confuse when read aloud or typed.
+    private const val CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+}

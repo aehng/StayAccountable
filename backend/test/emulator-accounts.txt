@@ -1,0 +1,3 @@
+# Accounts used when testing against the local Firebase emulators only. They exist nowhere else.
+sam@example.test  emulator-only-pass
+pat@example.test  emulator-only-pass
