@@ -91,7 +91,7 @@ class PersonActivity : PartnerScreen() {
         data.missingNow?.let { gap ->
             val card = card(R.color.missing_card, edge = R.color.missing_edge)
             card.text("Not covered for ${duration(now - gap.start)}", 18f, bold = true, top = 0)
-            card.muted("${statusLabel(gap.status)} at ${clock(gap.start)}.")
+            card.muted("${statusLabel(gap.status)} at ${clock(gap.start)}${data.deviceName(gap.device)?.let { " on $it" }.orEmpty()}.")
             card.muted("You could ask: \"I saw it went off. What happened?\"")
         }
         if (data.phone.isNotEmpty()) {
@@ -166,6 +166,7 @@ class PersonActivity : PartnerScreen() {
         val tag = Tag.of(event.severity)
         val context = listOfNotNull(
             clock(event.at),
+            data.deviceName(event.device),
             when (event.context) {
                 "likely" -> "context looks explicit"
                 "harmless" -> "looks harmless"
@@ -180,7 +181,7 @@ class PersonActivity : PartnerScreen() {
     private fun LinearLayout.gapRow(gap: Break) {
         val end = gap.end
         val span = if (end == null) "${clock(gap.start)}, still going" else "${clock(gap.start)} to ${if (dayName(end) == dayName(gap.start)) "" else dayName(end) + " "}${clock(end)}"
-        rows[gap.id] = row(statusLabel(gap.status), span, Tag.GAP) { open(MISSED) }
+        rows[gap.id] = row(statusLabel(gap.status), listOfNotNull(span, data.deviceName(gap.device)).joinToString(", "), Tag.GAP) { open(MISSED) }
     }
 
     private fun LinearLayout.helpRow(event: Event) {
@@ -200,7 +201,7 @@ class PersonActivity : PartnerScreen() {
         val event = data.record.firstOrNull { it.id == flagId } ?: return run { muted("This entry is no longer in the record.") }
         val tag = Tag.of(event.severity)
         title("${tag.label} word in ${event.app}")
-        muted("${whenText(event.at)}. A word on screen does not show intent.")
+        muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. A word on screen does not show intent.")
         val guess = card()
         guess.text(
             when (event.context) {

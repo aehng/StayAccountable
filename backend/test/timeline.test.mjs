@@ -20,6 +20,16 @@ test('checking in again replaces the open silence with the whole spell', () => {
   assert.deepEqual(found, [{ id: 'b', status: 'checking_in', start: H, end: 7 * H }]);
 });
 
+test('one device being active does not end another\'s spell', () => {
+  const found = breaks([
+    { id: 'a', at: H, status: 'access_lost', device: 'phone' },
+    { id: 'f', at: 2 * H, severity: 8, device: 'pc' },
+    { id: 'b', at: 3 * H, status: 'service_stopped', device: 'pc' },
+    { id: 'm', at: 4 * H, status: 'monitoring', device: 'pc' },
+  ]);
+  assert.deepEqual(found.map((s) => [s.id, s.device, s.end]), [['a', 'phone', null], ['b', 'pc', 4 * H]]);
+});
+
 test('help and requests are not breaks', () => {
   assert.deepEqual(breaks([status('a', 'help', H), status('b', 'allow_requested', H)]), []);
 });

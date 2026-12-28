@@ -73,6 +73,20 @@ test('a burst of flagged words is one push, and a later one is another', async (
   assert.equal(sent.length, 2);
 });
 
+test('each device on an account alerts for itself and is named', async () => {
+  await pair('mo');
+  await device('mo', Date.now());
+  await db.set('users/mo/devices/pc', { name: 'Desk PC', state: 'ok', silent: false, lastSeen: new Date() });
+  const start = Date.now() - 30e3;
+  await event('mo', 'e1', { kind: 'detection', severity: 8, app: 'Chrome' }, start);
+  await event('mo', 'e2', { kind: 'detection', severity: 8, app: 'msedge', deviceId: 'pc' }, start + 1);
+  await event('mo', 'e3', { kind: 'detection', severity: 8, app: 'msedge', deviceId: 'pc' }, start + 2);
+  await sweep();
+  assert.equal(sent.length, 2);
+  assert.ok(bodies[0].includes('Chrome on Laptop'), bodies[0]);
+  assert.ok(bodies[1].includes('msedge on Desk PC'), bodies[1]);
+});
+
 test('breaks that the phone reports afterwards are pushed, except a phone that was off', async () => {
   await pair('lu');
   await device('lu', Date.now());
