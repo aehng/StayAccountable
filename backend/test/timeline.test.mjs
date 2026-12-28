@@ -42,3 +42,12 @@ test('the week is seven days, oldest first, with breaks cut at midnight', () => 
   assert.deepEqual(days[5].marks, [{ id: 'g', from: 0.75, to: 1, severity: null }]);
   assert.deepEqual(days[6].marks, [{ id: 'g', from: 0, to: 2 / 24, severity: null }, { id: 'f', from: 0.5, to: 0.5, severity: 5 }]);
 });
+
+test('removing a device ends its open spell and leaves the others', () => {
+  const found = breaks([
+    { id: 'a', at: H, status: 'access_lost', device: 'old' },
+    { id: 'b', at: 2 * H, status: 'access_lost', device: 'phone' },
+    { id: 'r', at: 3 * H, status: 'removed', device: 'old' },
+  ]);
+  assert.deepEqual(found.map((s) => [s.device, s.end]), [['old', 3 * H], ['phone', null]]);
+});

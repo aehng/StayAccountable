@@ -7,13 +7,15 @@ using System.Text.Json.Nodes;
 
 namespace StayAccountable.Client;
 
-public record FirebaseConfig(string ProjectId, string ApiKey, string AuthUrl, string TokenUrl, string FirestoreUrl)
+public record FirebaseConfig(string ProjectId, string ApiKey, string AuthUrl, string TokenUrl, string FirestoreUrl, string WebUrl)
 {
     public static FirebaseConfig Production(string projectId, string apiKey) => new(projectId, apiKey,
-        "https://identitytoolkit.googleapis.com/v1", "https://securetoken.googleapis.com/v1", "https://firestore.googleapis.com/v1");
+        "https://identitytoolkit.googleapis.com/v1", "https://securetoken.googleapis.com/v1", "https://firestore.googleapis.com/v1",
+        $"https://{projectId}.web.app");
 
     public static FirebaseConfig Emulator(string projectId) => new(projectId, "emulator",
-        "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1", "http://127.0.0.1:9099/securetoken.googleapis.com/v1", "http://127.0.0.1:8080/v1");
+        "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1", "http://127.0.0.1:9099/securetoken.googleapis.com/v1", "http://127.0.0.1:8080/v1",
+        "http://localhost:5000");
 
     public static FirebaseConfig FromGoogleServices(string json)
     {
@@ -31,6 +33,12 @@ public record Event(string Id, string Kind, string DeviceId, long At, string? St
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public static Event StatusChange(string device, string status) => new(NewId(), "status", device, Now(), status, null, 0, null);
     public static Event Detection(string device, string word, int severity, string app) => new(NewId(), "detection", device, Now(), null, word, severity, app);
+}
+
+/// <summary>Google matched an email account that Firebase will not join by itself: its password proves whose it is.</summary>
+public class PasswordNeeded(string email) : Exception("That email already has a password.")
+{
+    public string Email { get; } = email;
 }
 
 public class CloudException(HttpStatusCode code, string message) : Exception(message)
@@ -57,9 +65,86 @@ public class Cloud(FirebaseConfig config, Session? session = null)
     {
         var reply = await Send(HttpMethod.Post, $"{config.AuthUrl}/accounts:{method}?key={config.ApiKey}",
             new JsonObject { ["email"] = email, ["password"] = password, ["returnSecureToken"] = true }, authorize: false);
+        await Enter(reply, hasPassword: true);
+    }
+
+    private async Task Enter(JsonNode reply, bool hasPassword)
+    {
         Session = new Session((string)reply["localId"]!, (string)reply["email"]!, (string)reply["refreshToken"]!);
         Remember((string)reply["idToken"]!, (string)reply["expiresIn"]!);
-        await Commit(Update($"users/{Uid}", new() { ["email"] = Text(Session.Email), ["name"] = Text(Session.Email) }, mask: true));
+        var name = (string?)reply["displayName"];
+        var fields = new Dictionary<string, JsonObject> { ["email"] = Text(Session.Email), ["name"] = Text(string.IsNullOrEmpty(name) ? Session.Email : name) };
+        // Remembered so that signing in with Google, which can drop the password, can offer to keep it.
+        if (hasPassword) fields["hasPassword"] = Bool(true);
+        await Commit(Update($"users/{Uid}", fields, mask: true));
+    }
+
+    private async Task<JsonNode> Google(string googleToken, string? linkTo = null)
+    {
+        var body = new JsonObject
+        {
+            ["postBody"] = $"id_token={Uri.EscapeDataString(googleToken)}&providerId=google.com",
+            ["requestUri"] = "http://localhost",
+            ["returnSecureToken"] = true,
+        };
+        if (linkTo != null) body["idToken"] = linkTo;
+        return await Send(HttpMethod.Post, $"{config.AuthUrl}/accounts:signInWithIdp?key={config.ApiKey}", body, authorize: false);
+    }
+
+    public async Task SignInWithGoogle(string googleToken)
+    {
+        var reply = await Google(googleToken);
+        if ((bool?)reply["needConfirmation"] == true) throw new PasswordNeeded((string)reply["email"]!);
+        await Enter(reply, hasPassword: false);
+    }
+
+    /** Joins Google to an email account, after its password. */
+    public async Task LinkGoogle(string email, string password, string googleToken)
+    {
+        await SignIn(email, password);
+        await Enter(await Google(googleToken, await Token()), hasPassword: false);
+    }
+
+    /** True if this account signed in with a password before and no longer can. */
+    public async Task<bool> PasswordWasDropped()
+    {
+        var account = await Send(HttpMethod.Post, $"{config.AuthUrl}/accounts:lookup?key={config.ApiKey}",
+            new JsonObject { ["idToken"] = await Token() }, authorize: false);
+        var providers = account["users"]![0]!["providerUserInfo"]?.AsArray();
+        if (providers?.Any(p => (string?)p!["providerId"] == "password") == true) return false;
+        var profile = await Get($"users/{Uid}");
+        return (bool?)profile?["fields"]?["hasPassword"]?["booleanValue"] == true;
+    }
+
+    public async Task KeepPassword(string password)
+    {
+        var reply = await Send(HttpMethod.Post, $"{config.AuthUrl}/accounts:update?key={config.ApiKey}",
+            new JsonObject { ["idToken"] = await Token(), ["password"] = password, ["returnSecureToken"] = true }, authorize: false);
+        // Changing how the account signs in replaces its tokens.
+        if (reply["refreshToken"] != null)
+        {
+            Session = Session! with { RefreshToken = (string)reply["refreshToken"]! };
+            Remember((string)reply["idToken"]!, (string)reply["expiresIn"]!);
+        }
+    }
+
+    public Task ForgetPassword() => Commit(Update($"users/{Uid}", new() { ["hasPassword"] = Bool(false) }, mask: true));
+
+    /** A partner's word weights. 0 turns a word off. */
+    public async Task<Dictionary<string, int>> Words()
+    {
+        var weights = new Dictionary<string, int>();
+        var page = "";
+        do
+        {
+            var reply = await Get($"users/{Uid}/words?pageSize=300{page}");
+            foreach (var document in reply?["documents"]?.AsArray() ?? [])
+                weights[Uri.UnescapeDataString(((string)document!["name"]!).Split('/')[^1])] =
+                    int.Parse((string?)document["fields"]?["severity"]?["integerValue"] ?? "0");
+            var next = (string?)reply?["nextPageToken"];
+            page = next == null ? "" : $"&pageToken={Uri.EscapeDataString(next)}";
+        } while (page.Length > 0);
+        return weights;
     }
 
     private void Remember(string token, string lifetime)

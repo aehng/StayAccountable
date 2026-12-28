@@ -266,7 +266,19 @@ class PersonActivity : PartnerScreen() {
         backToPerson()
         title("Devices")
         if (data.devices.isEmpty()) muted("No device has checked in.")
-        for (device in data.devices) row(device.name, "${statusLabel(device.state)} · checked in ${ago(device.lastSeen)}")
+        for (device in data.devices) {
+            row(device.name, "${statusLabel(device.state)} · checked in ${ago(device.lastSeen)}")
+            button("Remove ${device.name}", Kind.QUIET, 4) {
+                confirm(
+                    "Remove ${device.name}?",
+                    "Do this only if it was wiped or replaced. It comes back if it checks in again.",
+                    "Remove",
+                ) { Repo.removeDevice(data.uid, device.id).addOnFailureListener(::failed) }
+            }
+        }
+        if (data.devices.isNotEmpty()) {
+            muted("Only a partner can remove a device, and it comes back if it checks in again.", top = 16, size = 13f)
+        }
     }
 
     private fun LinearLayout.wordPage() {

@@ -90,7 +90,15 @@ service cloud.firestore {
         // silent is the worker's mark that it has handled this device going quiet; a check-in clears it.
         allow create, update: if isUser(uid)
           && request.resource.data.lastSeen == request.time
-          && request.resource.data.silent == false;
+          && request.resource.data.silent == false
+          && !('removedAt' in request.resource.data);
+        // Only a partner can take a wiped or replaced device off the list, so nobody can hide one they
+        // are monitored on. A check-in replaces the entry, so a device still in use comes straight back.
+        allow update: if isPartnerOf(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['removedAt', 'removedBy', 'silent'])
+          && request.resource.data.removedAt == request.time
+          && request.resource.data.removedBy == request.auth.uid
+          && request.resource.data.silent == true;
       }
 
       match /partners/{partnerUid} {

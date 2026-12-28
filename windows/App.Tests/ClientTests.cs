@@ -66,6 +66,72 @@ public class ClientTests
         Assert.Equal(2, events!["documents"]!.AsArray().Count);
     }
 
+    // The Auth emulator takes an unsigned JSON identity in place of a real Google token.
+    private static string GoogleToken(string email, bool verified = true) =>
+        $$"""{"sub":"g-{{email}}","email":"{{email}}","email_verified":{{(verified ? "true" : "false")}},"name":"Sam Google"}""";
+
+    [EmulatorFact]
+    public async Task GoogleSignInMakesAnAccountThatCanWrite()
+    {
+        var cloud = new Cloud(Config);
+        var email = $"g-{Guid.NewGuid():N}@example.test";
+        await cloud.SignInWithGoogle(GoogleToken(email));
+
+        Assert.Equal(email, cloud.Session!.Email);
+        await cloud.Heartbeat("d1", "Test PC", "ok");
+        var profile = await cloud.Get($"users/{cloud.Uid}");
+        Assert.Equal("Sam Google", (string?)profile!["fields"]!["name"]!["stringValue"]);
+        Assert.False(await cloud.PasswordWasDropped());
+    }
+
+    [EmulatorFact]
+    public async Task GoogleTakesOverAnEmailAccountAndThePasswordCanBeKept()
+    {
+        var email = $"m-{Guid.NewGuid():N}@example.test";
+        var before = new Cloud(Config);
+        await before.SignUp(email, "emulator-only-pass");
+
+        var google = new Cloud(Config);
+        try { await google.SignInWithGoogle(GoogleToken(email)); }
+        catch (PasswordNeeded) { await google.LinkGoogle(email, "emulator-only-pass", GoogleToken(email)); }
+        Assert.Equal(before.Uid, google.Uid);
+
+        if (await google.PasswordWasDropped()) await google.KeepPassword("emulator-only-pass");
+        Assert.False(await google.PasswordWasDropped());
+        var again = new Cloud(Config);
+        await again.SignIn(email, "emulator-only-pass");
+        Assert.Equal(before.Uid, again.Uid);
+    }
+
+    [EmulatorFact]
+    public async Task PartnerWordWeightsAreRead()
+    {
+        var cloud = await SignedIn();
+        using var http = new System.Net.Http.HttpClient();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", "owner");
+        var url = $"{Config.FirestoreUrl}/projects/{Config.ProjectId}/databases/(default)/documents/users/{cloud.Uid}/words/casino";
+        (await http.PatchAsync(url, new System.Net.Http.StringContent("""{"fields":{"severity":{"integerValue":"5"}}}"""))).EnsureSuccessStatusCode();
+
+        Assert.Equal(new Dictionary<string, int> { ["casino"] = 5 }, await cloud.Words());
+    }
+
+    [Fact]
+    public async Task TheBrowserHandsTheGoogleTokenBackOnce()
+    {
+        using var loopback = new Loopback("https://example.test");
+        var query = System.Web.HttpUtility.ParseQueryString(loopback.Page.Query);
+        var waiting = loopback.Token(CancellationToken.None);
+        using var http = new System.Net.Http.HttpClient();
+        var back = $"http://localhost:{query["port"]}/";
+        System.Net.Http.FormUrlEncodedContent Form(string state) => new(new Dictionary<string, string> { ["state"] = state, ["token"] = "abc" });
+
+        var refused = await http.PostAsync(back, Form("guess"));
+        Assert.False(refused.IsSuccessStatusCode);
+        Assert.False(waiting.IsCompleted);
+        (await http.PostAsync(back, Form(query["state"]!))).EnsureSuccessStatusCode();
+        Assert.Equal("abc", await waiting.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
     [Fact]
     public void ScreenReaderSeesTheTextOfAWindow()
     {

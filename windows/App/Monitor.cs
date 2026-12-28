@@ -59,13 +59,14 @@ public class Store(string folder)
 }
 
 /// <summary>Reads the window in front, records listed words and checks in with the backend.</summary>
-public class MonitorLoop(Cloud cloud, Store store, Matcher matcher)
+public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
 {
     private static readonly TimeSpan ScanEvery = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan CheckInEvery = TimeSpan.FromMinutes(5);
     private readonly Outbox outbox = new(store.OutboxFile);
     private readonly RepeatFilter repeats = new();
     private DateTime lastCheckIn;
+    private Matcher matcher = new(words);
 
 
     public string State => "ok";
@@ -73,12 +74,17 @@ public class MonitorLoop(Cloud cloud, Store store, Matcher matcher)
     public async Task Run(CancellationToken stop)
     {
         await Report(State == "ok" ? "monitoring" : State);
+        await FollowWeights();
         while (!stop.IsCancellationRequested)
         {
             try
             {
                 Scan();
-                if (DateTime.UtcNow - lastCheckIn > CheckInEvery) await CheckIn(State);
+                if (DateTime.UtcNow - lastCheckIn > CheckInEvery)
+                {
+                    await CheckIn(State);
+                    await FollowWeights();
+                }
                 await outbox.Flush(cloud);
             }
             catch (Exception e) { Debug.WriteLine(e); } // one bad window must not end monitoring
@@ -114,6 +120,12 @@ public class MonitorLoop(Cloud cloud, Store store, Matcher matcher)
             await cloud.Heartbeat(store.DeviceId, Environment.MachineName, state);
             lastCheckIn = DateTime.UtcNow;
         }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or CloudException) { Debug.WriteLine(e); }
+    }
+
+    private async Task FollowWeights()
+    {
+        try { matcher = new Matcher(WordList.Apply(words, await cloud.Words())); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or CloudException) { Debug.WriteLine(e); }
     }
 

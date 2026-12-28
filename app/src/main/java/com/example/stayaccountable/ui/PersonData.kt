@@ -19,8 +19,10 @@ class PersonData(val person: Person, private val changed: () -> Unit) {
         private set
     private var events: List<Event> = emptyList()
     private val held = mutableMapOf<String, List<Event>>()
-    var devices: List<Device> = emptyList()
-        private set
+    private var allDevices: List<Device> = emptyList()
+
+    /** Without the ones a partner removed. */
+    val devices get() = allDevices.filter { it.removedAt == null }
     var allowed: List<Allowed> = emptyList()
         private set
     var usage: List<Usage> = emptyList()
@@ -39,6 +41,9 @@ class PersonData(val person: Person, private val changed: () -> Unit) {
 
     val moments get() = record.map {
         Moment(it.id, it.at, it.severity.takeIf { _ -> it.kind == "detection" }, it.status, it.from, it.device)
+    } + allDevices.mapNotNull { device ->
+        // Removing a device ends the spell it left open.
+        device.removedAt?.let { Moment("removed-${device.id}", it, status = "removed", device = device.id) }
     }
 
     val breaks: List<Break> get() = Timeline.breaks(moments)
@@ -47,14 +52,14 @@ class PersonData(val person: Person, private val changed: () -> Unit) {
     val missingNow: Break? get() = breaks.lastOrNull { it.end == null }
 
     /** Which device something came from, when there is more than one to tell apart. */
-    fun deviceName(id: String) = devices.takeIf { it.size > 1 }?.firstOrNull { it.id == id }?.name
+    fun deviceName(id: String) = allDevices.takeIf { it.size > 1 }?.firstOrNull { it.id == id }?.name
 
     val waiting get() = allowed.filter { it.approved == null && !it.withdrawn }
 
     fun start() {
         listeners += Repo.watchProfile(uid) { name, number -> profileName = name; phone = number; changed() }
         listeners += Repo.watchEvents(uid) { events = it; changed() }
-        listeners += Repo.watchDevices(uid) { devices = it; changed() }
+        listeners += Repo.watchDevices(uid) { allDevices = it; changed() }
         listeners += Repo.watchUsage(uid) { usage = it; changed() }
         listeners += Repo.watchWords(uid) { words = it; changed() }
         listeners += Repo.watchSuggestions(uid) { suggestions = it; changed() }

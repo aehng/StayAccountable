@@ -436,3 +436,14 @@ test('full history can be kept, for one person or for everyone', async () => {
   await sweep(now);
   assert.deepEqual(await ids('users/ef/events'), []);
 });
+
+test('a device a partner removed is never announced as quiet or back', async () => {
+  await pair('rm');
+  await device('rm', Date.now() - 4 * H);
+  await sweep();
+  assert.equal(sent.length, 1);
+  await db.commit([db.merge('users/rm/devices/d1', { removedAt: new Date(), silent: true })]);
+  await sweep(quarter(Date.now() + 60e3));
+  assert.equal(sent.length, 1);
+  assert.deepEqual(await db.list('quiet'), []);
+});

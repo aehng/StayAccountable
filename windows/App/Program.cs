@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using Microsoft.Win32;
@@ -27,13 +28,13 @@ public static class Program
         var cloud = new Cloud(config, store.Session);
         if (cloud.Session == null)
         {
-            using var signIn = new SignInForm(cloud);
+            using var signIn = new SignInForm(cloud, config.WebUrl);
             if (signIn.ShowDialog() != DialogResult.OK) return;
             store.Session = cloud.Session;
             if (!emulator) StartWithWindows();
         }
         var words = WordList.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "default.csv")));
-        Application.Run(new Tray(cloud, store, new MonitorLoop(cloud, store, new Matcher(words))));
+        Application.Run(new Tray(cloud, store, new MonitorLoop(cloud, store, words)));
     }
 
     private static FirebaseConfig? LoadConfig(bool emulator)
@@ -145,7 +146,7 @@ internal class Tray : ApplicationContext
 
 internal class SignInForm : Form
 {
-    public SignInForm(Cloud cloud)
+    public SignInForm(Cloud cloud, string webUrl)
     {
         Text = "StayAccountable";
         AutoSize = true;
@@ -159,6 +160,7 @@ internal class SignInForm : Form
         var email = new TextBox { Width = 320, PlaceholderText = "Email" };
         var password = new TextBox { Width = 320, PlaceholderText = "Password", UseSystemPasswordChar = true };
         var signIn = new Button { Text = "Sign in", Width = 320, Height = 36 };
+        var google = new Button { Text = "Sign in with Google", Width = 320, Height = 36 };
         var create = new LinkLabel { Text = "Create an account instead", AutoSize = true };
         var error = new Label { AutoSize = true, MaximumSize = new Size(320, 0), ForeColor = Color.Firebrick };
         panel.Controls.AddRange(new Control[]
@@ -170,7 +172,7 @@ internal class SignInForm : Form
                        "appears it records the word, the program and the time, and your partner can see that record. " +
                        "Other screen text is not stored or sent.",
             },
-            email, password, signIn, create, error,
+            google, email, password, signIn, create, error,
         });
         Controls.Add(panel);
         AcceptButton = signIn;
@@ -181,6 +183,28 @@ internal class SignInForm : Form
             creating = !creating;
             signIn.Text = creating ? "Create account" : "Sign in";
             create.Text = creating ? "I already have an account" : "Create an account instead";
+        };
+        var closed = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+        FormClosed += (_, _) => closed.Cancel();
+        CancellationTokenSource? waiting = null;
+        google.Click += async (_, _) =>
+        {
+            // A second click opens the browser again and gives up on the first.
+            waiting?.Cancel();
+            var attempt = waiting = CancellationTokenSource.CreateLinkedTokenSource(closed.Token);
+            error.Text = "";
+            try
+            {
+                using var loopback = new Loopback(webUrl);
+                var token = loopback.Token(attempt.Token);
+                Process.Start(new ProcessStartInfo(loopback.Page.AbsoluteUri) { UseShellExecute = true });
+                if (await WithGoogle(cloud, await token)) DialogResult = DialogResult.OK;
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e) when (e is HttpRequestException or CloudException or System.ComponentModel.Win32Exception or System.Net.HttpListenerException)
+            {
+                error.Text = e.Message;
+            }
         };
         signIn.Click += async (_, _) =>
         {
@@ -198,5 +222,54 @@ internal class SignInForm : Form
                 signIn.Enabled = true;
             }
         };
+    }
+
+    /** Signs in with Google, joining or keeping an email account's password as the phone app does. */
+    private async Task<bool> WithGoogle(Cloud cloud, string token)
+    {
+        Activate();
+        try { await cloud.SignInWithGoogle(token); }
+        catch (PasswordNeeded needed)
+        {
+            var password = AskPassword("Join your accounts", $"{needed.Email} already has a password. Enter it to add Google to that account.", "Join");
+            if (password == null) return false;
+            await cloud.LinkGoogle(needed.Email, password, token);
+        }
+        if (!await cloud.PasswordWasDropped()) return true;
+        while (true)
+        {
+            var password = AskPassword("Keep your password?",
+                $"{cloud.Session!.Email} now signs in with Google. Enter a password to keep signing in with it too.", "Keep password");
+            if (password == null)
+            {
+                await cloud.ForgetPassword();
+                return true;
+            }
+            try
+            {
+                await cloud.KeepPassword(password);
+                return true;
+            }
+            catch (CloudException e) { MessageBox.Show(this, e.Message, "StayAccountable"); }
+        }
+    }
+
+    private string? AskPassword(string title, string message, string action)
+    {
+        using var ask = new Form
+        {
+            Text = title, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = FormStartPosition.CenterParent, Font = Font, MaximizeBox = false, MinimizeBox = false,
+        };
+        var panel = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, Padding = new Padding(20) };
+        var box = new TextBox { Width = 320, PlaceholderText = "Password (6 or more characters)", UseSystemPasswordChar = true };
+        var yes = new Button { Text = action, Width = 320, Height = 36, DialogResult = DialogResult.OK, Enabled = false };
+        var no = new Button { Text = "Not now", Width = 320, Height = 36, DialogResult = DialogResult.Cancel };
+        box.TextChanged += (_, _) => yes.Enabled = box.Text.Length >= 6;
+        panel.Controls.AddRange(new Control[] { new Label { AutoSize = true, MaximumSize = new Size(320, 0), Text = message }, box, yes, no });
+        ask.Controls.Add(panel);
+        ask.AcceptButton = yes;
+        ask.CancelButton = no;
+        return ask.ShowDialog(this) == DialogResult.OK ? box.Text : null;
     }
 }
