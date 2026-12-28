@@ -2,7 +2,7 @@
   "firestore": { "rules": "firestore.rules", "indexes": "firestore.indexes.json" },
   "hosting": {
     "public": "web",
-    "predeploy": "node -e \"require('fs').copyFileSync('../spec/wordlists/default.csv','web/words.csv')\"",
+    "predeploy": "node copy-words.js",
     "ignore": ["package.json"],
     "headers": [{ "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }]
   },
