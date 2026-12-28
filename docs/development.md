@@ -37,6 +37,9 @@ One JSON line per changed screen: time, app, node count, read time in ms, matche
 adb exec-out run-as com.example.stayaccountable cat files/tuning/previous.jsonl files/tuning/current.jsonl > tuning.jsonl
 ```
 
+## Google sign-in
+The provider is on in Firebase, and each signing certificate's SHA-1 and SHA-256 must be registered with the Android app, then `app/google-services.json` downloaded again. Only the debug certificate of the current build machine is registered.
+
 ## Judging context
 `spec/eval/context-cases.tsv` holds labelled sentences. On a phone with a debug build:
 ```

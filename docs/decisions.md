@@ -16,6 +16,7 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 | Banking websites are skipped by reading the browser's address bar | Chrome, Samsung Internet, Firefox, Edge and Brave. Other browsers are read in full. The last seen site counts while the bar is scrolled away. |
 | While a skip request waits, matches are held where the partner cannot see them | They appear if the partner declines and stay hidden if they approve. An unanswered request stays hidden until the owner decides otherwise. |
 | An app or site that sounds like a bank gets one suggestion to ask for a skip | Nothing is skipped on a guess. |
+| Google sign-in, and a Google account is the one that lasts | An email account can merge into it and keep its password; nothing unlinks Google. Firebase hides whether an email exists, so the app offers to keep the password after Google replaces it (it remembers `hasPassword` on the user). |
 | App name and time are recorded whenever monitoring is on | Including skipped apps, so nothing is invisible. Kept apart from events, in `usage`. |
 | Extra words are hand-picked from the CC0 LDNOOBW V2 list | No credit required. The whole list would flood the partner with false alarms. |
 | Beta builds log screen text on the phone only, newest 20 MB, password fields skipped | Needed to tune matching. It never leaves the phone by itself, can be turned off under Account, and is erased on sign-out. |

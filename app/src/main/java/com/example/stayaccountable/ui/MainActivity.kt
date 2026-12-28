@@ -80,6 +80,7 @@ class MainActivity : Screen() {
         if (Repo.uid == null) return
         Health.report(this)
         Repo.registerPush(this)
+        Repo.saveProfile()
         render()
     }
 

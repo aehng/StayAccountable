@@ -88,4 +88,14 @@
     <string name="stop_skipping">Read it again</string>
     <string name="allowed_ended">Approval ended: screen is read</string>
     <string name="already_skipped">That one is already skipped or waiting.</string>
+    <string name="google_sign_in">Continue with Google</string>
+    <string name="email_taken">That email already has an account. Sign in, or use Continue with Google.</string>
+    <string name="wrong_password">That did not match. If you use Google, tap Continue with Google.</string>
+    <string name="merge_title">Merge your accounts?</string>
+    <string name="merge_body">%1$s already has a password account. Enter its password to add Google to it.</string>
+    <string name="merge">Merge</string>
+    <string name="merged_title">Keep your password too?</string>
+    <string name="merged_body">%1$s is now your Google account, with your history. Enter a password if you also want to sign in with email.</string>
+    <string name="keep_password">Keep email sign-in</string>
+    <string name="google_only">Google only</string>
 </resources>

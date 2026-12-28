@@ -94,7 +94,23 @@ object Repo {
 
     fun saveProfile() {
         val current = user ?: return
-        me()?.set(mapOf("email" to current.email, "name" to (current.displayName ?: current.email)), SetOptions.merge())
+        val profile = mutableMapOf<String, Any?>("email" to current.email, "name" to (current.displayName ?: current.email))
+        // Remembered so that signing in with Google, which can drop the password, can offer to keep it.
+        if (hasPassword()) profile["hasPassword"] = true
+        me()?.set(profile, SetOptions.merge())
+    }
+
+    fun hasPassword() = user?.providerData?.any { it.providerId == "password" } == true
+
+    /** Calls back with true if this account signed in with a password before and no longer can. */
+    fun passwordWasDropped(then: (Boolean) -> Unit) {
+        val doc = me() ?: return then(false)
+        if (hasPassword()) return then(false)
+        doc.get().addOnCompleteListener { then(it.isSuccessful && it.result.getBoolean("hasPassword") == true) }
+    }
+
+    fun forgetPassword() {
+        me()?.set(mapOf("hasPassword" to false), SetOptions.merge())
     }
 
     fun heartbeat(context: Context, state: String) {
