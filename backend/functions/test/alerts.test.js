@@ -30,3 +30,7 @@ test('a quiet device is alerted once, then announced when it returns', () => {
 test('a device that was signed out on purpose is not also reported as silent', () => {
   assert.equal(silenceAction({ lastSeen: 0, state: 'signed_out' }, undefined, 100 * H), null);
 });
+
+test('a computer that was shut down normally is not reported as silent', () => {
+  assert.equal(silenceAction({ lastSeen: 0, state: 'shut_down' }, undefined, 100 * H), null);
+});

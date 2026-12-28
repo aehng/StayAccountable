@@ -2,6 +2,9 @@
 
 const SILENCE_MS = 3 * 60 * 60 * 1000;
 
+// Being quiet is expected in these states. A signed-out person was already reported.
+const OFF_ON_PURPOSE = ['signed_out', 'shut_down'];
+
 const STOPPED = {
   paused: 'paused monitoring',
   access_lost: 'turned off the screen access that monitoring needs',
@@ -25,7 +28,7 @@ function silenceAction(device, serverState, now) {
   const alerted = serverState?.alertedLastSeen;
   const quiet = now - device.lastSeen > SILENCE_MS;
   if (alerted !== undefined && device.lastSeen > alerted) return quiet ? 'silent' : 'returned';
-  if (!quiet || alerted === device.lastSeen || device.state === 'signed_out') return null;
+  if (!quiet || alerted === device.lastSeen || OFF_ON_PURPOSE.includes(device.state)) return null;
   return 'silent';
 }
 

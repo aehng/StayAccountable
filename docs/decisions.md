@@ -1,0 +1,23 @@
+# Decisions (2026-12-27)
+
+The owner asked for complete accountability: uninstalling is allowed, but the partner must learn when monitoring stops. These choices were made on the way and can all be changed.
+
+| Choice | Why |
+|---|---|
+| Stay on Firebase | It already worked. Needs the Blaze plan for scheduled checks. |
+| Email alerts first, plus the in-app partner view | No push setup needed, and the partner may not have the app open. |
+| Alert after 3 hours of silence | Short enough to matter, long enough for a flat battery or a tunnel. |
+| Sleep and shutdown of a PC do not alert | Otherwise every night would. A killed or removed app never says goodbye, so it still alerts. |
+| Detections do not send email | Too noisy. They show in the partner view. A daily summary is a likely next step. |
+| Word hidden until tapped | Reading the record should not repeat the exposure. |
+| Nobody can edit or delete events | The person being monitored must not be able to tidy the record. Account deletion goes through the server and tells partners first. |
+| Text only, no images | Smaller and more private. |
+| Word list is the 117-row list from the old repository | The list that shipped before held test words. It includes mild entries such as "kiss" that may be noisy. |
+| Package stays `com.example.stayaccountable` | It matches the existing Firebase app. A store release needs a real name. |
+
+## Known gaps
+- Android reboot and true offline behaviour have not been tested. Nothing has been tested on a real phone since the rewrite.
+- The Windows tray window has not been tried by hand, and it has no installer.
+- Desktop sign-in may be refused if the Firebase API key is restricted to Android.
+- Anyone signed in as the monitored person can post false "healthy" check-ins with their own tools. Guarding against that needs device attestation.
+- No privacy policy yet, and Google Play's rules on partner monitoring are unresolved, so distribute by direct install.

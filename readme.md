@@ -1,44 +1,24 @@
 # StayAccountable
 
-StayAccountable is an app designed to help users stay accountable for their activity online. The app looks through text shown on the screen, flags any explicit words, and syncs these events to a secure cloud database. Eventually, these flagged words will be available for a trusted partner to view and monitor.
+StayAccountable is accountability software for two people. It reads the text on your screen, records when a word from a list appears, and shows that record to a partner you chose. If monitoring stops for any reason (paused, permission removed, signed out, app removed, phone gone quiet), the partner is told.
 
-## Instructions for Build and Use
+It does not stop you from uninstalling it. The point is that your partner finds out.
 
-Steps to build and/or run the software:
+## What is here
 
-1. Open project in Android Studio.
-2. Either plug in a device (with USB debugging enabled) or use an emulator to run the project.
+| Folder | What it is |
+|---|---|
+| `app/` | Android app (Kotlin) |
+| `windows/` | Windows tray app (.NET 8) |
+| `engine/` | Matching engine used by Android |
+| `spec/` | Matching rules, shared test cases and the word list. Both engines must pass the same cases. |
+| `backend/` | Firestore security rules and Cloud Functions that send the alerts |
+| `docs/` | How to build, test and deploy, and the decisions made |
 
-Instructions for using the software:
+## What is recorded
 
-1. Open the app.
-2. Create an account or sign in using your email and password.
-3. Allow the requested permissions and follow the on-screen instructions to enable the accessibility service.
-4. From the main screen, ensure the monitoring service switch is enabled.
-5. Navigate your phone as normal. If trigger words are found, you will receive a notification.
-6. As words are logged, they are saved to a local database on the device and then automatically synced to your account on the cloud. You can view all synced and pending logs in the app.
-7. You can visit the Profile page to view your account email and set a display name.
+For each match: the word, its severity, the app and the time. Screen text is never stored or sent. The partner sees severity, app and time, and taps to show the word.
 
-## Development Environment
+## Getting started
 
-To recreate the development environment, you need the following software and/or libraries with the specified versions:
-
-* Android Studio
-* Firebase
-
-## Useful Websites to Learn More
-
-I found these websites useful in developing this software:
-
-* [Android Mobile Developers](https://developer.android.com/)
-* [Firebase Authentication](https://firebase.google.com/docs/auth/android/start)
-* [Cloud Firestore](https://firebase.google.com/docs/firestore)
-* [Github Copilot](https://github.com/features/copilot)
-
-## Future Work
-
-The following items I plan to fix, improve, and/or add to this project in the future:
-
-* [X] Link to Database and sync events.
-* [X] Save Username and Password data and check if they are correct when logging in.
-* [ ] Allow viewing a partner's logs from a different device.
+See [docs/development.md](docs/development.md). Before real alerts work, the backend has to be deployed (same document).

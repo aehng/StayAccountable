@@ -19,6 +19,7 @@ fun statusLabel(status: String) = when (status) {
     "service_stopped" -> "Monitoring service stopped"
     "notifications_off" -> "Notifications were turned off"
     "signed_out" -> "Signed out"
+    "shut_down" -> "Off or asleep"
     else -> status
 }
 
