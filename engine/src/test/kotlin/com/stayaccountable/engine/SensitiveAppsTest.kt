@@ -10,6 +10,7 @@ class SensitiveAppsTest {
             "com.x8bit.bitwarden", "com.lastpass.lpandroid", "com.samsung.android.samsungpass",
             "com.google.android.apps.authenticator2", "com.chase.sig.android", "com.wf.wellsfargomobile", "com.venmo",
             "com.paypal.android.p2pmobile", "com.usbank.mobilebanking", "com.navyfederal.android",
+            "com.afcu.mobilebanking",
         )) assertTrue(app, SensitiveApps.skip(app))
     }
 

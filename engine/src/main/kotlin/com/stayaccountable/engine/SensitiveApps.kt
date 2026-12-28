@@ -15,7 +15,7 @@ object SensitiveApps {
         "com.zellepay",
         // Banks and money
         "com.chase.", "com.wf.", "com.infonow.bofa", "com.citi.", "com.usbank.", "com.pnc.", "com.capitalone", "com.usaa.",
-        "com.ally.", "com.navyfederal.", "com.americanexpress.", "com.discoverfinancial", "com.schwab.", "com.fidelity.",
+        "com.afcu.", "com.ally.", "com.navyfederal.", "com.americanexpress.", "com.discoverfinancial", "com.schwab.", "com.fidelity.",
         "com.vanguard", "com.onedebit.chime", "com.sofi.", "com.robinhood.", "com.coinbase.",
     )
 
