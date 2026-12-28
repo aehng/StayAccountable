@@ -1,0 +1,4 @@
+image.onnx is OwenElliott/image-safety-classifier-xs from Hugging Face (MIT licence), a SwiftFormer-XS
+(Apache 2.0) finetune, shrunk to 8-bit integers with onnxruntime's static quantisation of its
+convolution and matrix layers, calibrated on 100 COCO validation photos.
+Input "image": 1x3x224x224, pixel values 0 to 255. Output: gore, explicit, neither.

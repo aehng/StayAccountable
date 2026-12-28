@@ -22,10 +22,45 @@ class Picture(private val service: AccessibilityService, private val executor: E
     private var last: IntArray? = null
     private var busy = false
 
+    /** Takes one picture of the screen for [use], which must not keep it: it is dropped on return. */
+    fun look(use: (Bitmap) -> Unit) {
+        if (busy) return
+        busy = true
+        take { bitmap ->
+            try {
+                use(bitmap)
+            } finally {
+                bitmap.recycle()
+                busy = false
+            }
+        }
+    }
+
     /** Calls [onText] with one string for each block of text, only when the screen has changed. */
     fun read(onText: (List<String>) -> Unit) {
         if (busy) return
         busy = true
+        take { bitmap ->
+            val small = thumbnail(bitmap)
+            if (!PictureRead.changed(last, small)) {
+                bitmap.recycle()
+                busy = false
+                return@take
+            }
+            last = small
+            reader.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener(executor) { found ->
+                    onText(found.textBlocks.map { block -> block.lines.joinToString(" ") { it.text } })
+                }
+                .addOnFailureListener(executor) { Log.w(TAG, "Could not read the picture", it) }
+                .addOnCompleteListener(executor) {
+                    bitmap.recycle()
+                    busy = false
+                }
+        }
+    }
+
+    private fun take(use: (Bitmap) -> Unit) {
         service.takeScreenshot(
             Display.DEFAULT_DISPLAY,
             executor,
@@ -34,26 +69,7 @@ class Picture(private val service: AccessibilityService, private val executor: E
                     val bitmap = screenshot.hardwareBuffer.use { buffer ->
                         Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
                     }
-                    if (bitmap == null) {
-                        busy = false
-                        return
-                    }
-                    val small = thumbnail(bitmap)
-                    if (!PictureRead.changed(last, small)) {
-                        bitmap.recycle()
-                        busy = false
-                        return
-                    }
-                    last = small
-                    reader.process(InputImage.fromBitmap(bitmap, 0))
-                        .addOnSuccessListener(executor) { found ->
-                            onText(found.textBlocks.map { block -> block.lines.joinToString(" ") { it.text } })
-                        }
-                        .addOnFailureListener(executor) { Log.w(TAG, "Could not read the picture", it) }
-                        .addOnCompleteListener(executor) {
-                            bitmap.recycle()
-                            busy = false
-                        }
+                    if (bitmap == null) busy = false else use(bitmap)
                 }
 
                 // Protected windows, such as a browser's secret mode, refuse. There is nothing to read then.

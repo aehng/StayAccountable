@@ -41,6 +41,9 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 - Anyone signed in as the monitored person can post false "healthy" check-ins with their own tools. Guarding against that needs device attestation.
 - No privacy policy yet, and Google Play's rules on partner monitoring are unresolved, so distribute by direct install.
 
+## Checking pictures
+Every 30 seconds with the screen on, in apps whose text is read, a picture of the screen goes to a 3.4 MB classifier on the phone and is then dropped. A score of 0.8 or more records a high flag holding only the app, time and score, at most once per app in five minutes. Skipped apps and sites are never pictured. Protected windows, such as a browser's private mode, give no picture.
+
 ## Removing a device
 Only a partner can remove one (for a wiped or replaced device), so the monitored person cannot hide a device. Removing ends its open Missing spell. If it checks in again it returns. The record of what it saw stays.
 

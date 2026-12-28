@@ -161,6 +161,7 @@ class PhoneActivity : PartnerScreen() {
         row("Flagged words", "The word, how serious, app, time, up to 8 words each side with private text removed, where on the screen it sat, and whether it looks explicit.")
         row(MISSING, "Access off, stopped, signed out, phone off, or no check-in.")
         row("Apps used", "Name, time and how long. Always, including banking.")
+        row("Pictures", "Every half minute a picture of the screen is checked on this phone for explicit images and thrown away at once. If one looks explicit, the app and time are recorded.")
         row("Samsung Internet", "It hides its pages from apps, so a picture of the screen is read on this phone and thrown away at once.")
         row("Never", "Saved or sent pictures, photos, password boxes, the screen of banking or password apps, the rest of your screen text.")
         muted("This phone shows nothing when a word is recorded, and you do not get a list of your own flags.", top = 16)

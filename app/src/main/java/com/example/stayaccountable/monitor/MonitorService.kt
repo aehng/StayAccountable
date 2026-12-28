@@ -28,6 +28,7 @@ import com.stayaccountable.engine.AppSessions
 import com.stayaccountable.engine.BrowserPages
 import com.stayaccountable.engine.Excerpt
 import com.stayaccountable.engine.Finance
+import com.stayaccountable.engine.ImageCheck
 import com.stayaccountable.engine.Matcher
 import com.stayaccountable.engine.PictureRead
 import com.stayaccountable.engine.RepeatFilter
@@ -55,6 +56,8 @@ class MonitorService : AccessibilityService() {
     private val judge by lazy { Judge(applicationContext) }
     private val sessions = AppSessions()
     private var picture: Picture? = null
+    private val imageJudge by lazy { ImageJudge(applicationContext) }
+    private val pictureRepeats = RepeatFilter(windowMs = 5 * 60_000)
 
     // The built-in skip list plus this person's requests, kept up to date for whoever is signed in.
     @Volatile private var skips = SkipList(emptyList())
@@ -68,7 +71,16 @@ class MonitorService : AccessibilityService() {
                 sessions.stop(System.currentTimeMillis())?.let(::recordSession)
                 // The model holds a couple of hundred megabytes, so it is not kept while nobody is looking.
                 judge.close()
+                imageJudge.close()
             }
+        }
+    }
+
+    // On a timer rather than on events: a playing video sends none.
+    private val look = object : Runnable {
+        override fun run() {
+            lookAtScreen()
+            worker.postDelayed(this, LOOK_EVERY_MS)
         }
     }
 
@@ -92,6 +104,7 @@ class MonitorService : AccessibilityService() {
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
         Health.report(this)
         showStatus()
+        worker.postDelayed(look, LOOK_EVERY_MS)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -142,6 +155,25 @@ class MonitorService : AccessibilityService() {
         if (!scheduled) {
             scheduled = true
             worker.postDelayed(read, PICTURE_EVERY_MS)
+        }
+    }
+
+    /** Checks a picture of the screen for explicit images, in the apps whose text would be read. */
+    private fun lookAtScreen() {
+        val reader = picture ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (Repo.uid == null || !getSystemService(PowerManager::class.java).isInteractive) return
+        val root = rootInActiveWindow ?: return
+        val app = root.packageName?.toString() ?: return
+        if (app == packageName || app == SYSTEM_UI) return
+        if (Health.watchOnly(this) || skips.skipsApp(app) || onSkippedSite(app, root)) return
+        reader.look { screen ->
+            val score = imageJudge.score(screen) ?: return@look
+            if (!ImageCheck.explicit(score) || !pictureRepeats.allow("picture", app)) return@look
+            // Only that there was one, and where. The picture itself is gone when this returns.
+            val detail = mapOf("context" to "picture", "score" to score.toDouble())
+            Repo.recordDetection(this, "picture", PICTURE_SEVERITY, appLabel(app), detail, skips.holding(app, pages.site(app)))
+                ?.addOnFailureListener { Log.w(TAG, "Could not record a picture flag", it) }
         }
     }
 
@@ -277,8 +309,10 @@ class MonitorService : AccessibilityService() {
         NotificationManagerCompat.from(this).cancel(NOTIFICATION_STATUS)
         val context = applicationContext
         Handler(Looper.getMainLooper()).postDelayed({ Health.report(context) }, RECHECK_DELAY_MS)
+        worker.removeCallbacks(look)
         worker.post {
             judge.close()
+            imageJudge.close()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) picture?.close()
         }
         thread.quitSafely()
@@ -297,6 +331,8 @@ class MonitorService : AccessibilityService() {
         private const val READ_DELAY_MS = 700L
         private const val MAX_NODES = 3000
         private const val PICTURE_EVERY_MS = 4000L
+        private const val LOOK_EVERY_MS = 30_000L
+        private const val PICTURE_SEVERITY = 9
         private const val RECHECK_DELAY_MS = 4000L
         private const val NOTIFICATION_STATUS = 2
     }
