@@ -40,6 +40,8 @@ adb exec-out run-as com.example.stayaccountable cat files/tuning/previous.jsonl 
 ## Google sign-in
 The provider is on in Firebase, and each signing certificate's SHA-1 and SHA-256 must be registered with the Android app, then `app/google-services.json` downloaded again. Only the debug certificate of the current build machine is registered.
 
+The Windows program signs in with Google through `backend/web/desktop.html`, so hosting must be deployed. With `--emulator` it expects the hosting emulator on port 5000.
+
 ## Web
 `backend/web` is the partner's site, served by Firebase Hosting at https://stayaccountable-4830c.web.app (`npx firebase deploy --only hosting`). It reads its settings from `/__/firebase/init.json`, records nothing, and saves a `pushTokens/web-...` entry so the alert worker can push to it. So far it signs in, links with a code, turns on notifications and suggests the home screen; partner screens wait for the mockup.
 

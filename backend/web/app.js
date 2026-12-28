@@ -128,13 +128,13 @@ const state = { people: new Map(), myPhone: '', filter: 0, wordsOf: null, find: 
 let stops = [];
 
 function watchPerson(uid, email) {
-  const data = { uid, email, events: [], held: new Map(), devices: [], allowed: [], usage: [], words: new Map(), suggestions: [], name: '', phone: '', alerts: ALERT_DEFAULTS, stops: [] };
+  const data = { uid, email, events: [], held: new Map(), devices: [], allDevices: [], allowed: [], usage: [], words: new Map(), suggestions: [], name: '', phone: '', alerts: ALERT_DEFAULTS, stops: [] };
   const listen = (ref, apply) => data.stops.push(onSnapshot(ref, (snapshot) => { apply(snapshot); render(); }, failed));
   const at = (name) => collection(db, 'users', uid, name);
   const docs = (snapshot) => snapshot.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
   listen(doc(db, 'users', uid), (s) => { data.name = s.data()?.name ?? ''; data.phone = s.data()?.phone ?? ''; });
   listen(query(at('events'), orderBy('at', 'desc'), limit(200)), (s) => { data.events = docs(s); });
-  listen(at('devices'), (s) => { data.devices = docs(s).map((d) => ({ ...d, lastSeen: d.lastSeen?.toMillis() ?? 0 })); });
+  listen(at('devices'), (s) => { data.allDevices = docs(s).map((d) => ({ ...d, lastSeen: d.lastSeen?.toMillis() ?? 0, removedAt: d.removedAt?.toMillis() })); data.devices = data.allDevices.filter((d) => !d.removedAt); });
   listen(query(at('usage'), orderBy('from', 'desc'), limit(60)), (s) => { data.usage = docs(s); });
   listen(at('words'), (s) => { data.words = new Map(docs(s).map((d) => [d.id, d.severity])); });
   listen(at('suggestions'), (s) => { data.suggestions = docs(s); });
@@ -155,13 +155,17 @@ function watchPerson(uid, email) {
 
 /** The record, plus whatever was held under requests since declined or withdrawn. Newest first. */
 const record = (data) => [...data.events, ...[...data.held.values()].flat()].sort((a, b) => b.at - a.at);
-const moments = (data) => record(data).map((e) => ({
-  id: e.id, at: e.at, severity: e.kind === 'detection' ? e.severity : null, status: e.status ?? '', from: e.from, device: e.deviceId,
-}));
+const moments = (data) => [
+  ...record(data).map((e) => ({
+    id: e.id, at: e.at, severity: e.kind === 'detection' ? e.severity : null, status: e.status ?? '', from: e.from, device: e.deviceId,
+  })),
+  // Removing a device ends the spell it left open.
+  ...data.allDevices.filter((d) => d.removedAt).map((d) => ({ id: `removed-${d.id}`, at: d.removedAt, status: 'removed', device: d.id })),
+];
 const missingNow = (data) => breaks(moments(data)).findLast((gap) => gap.end == null);
 const nameOf = (data) => personName(data.email, data.name);
 // Which device something came from, when there is more than one to tell apart.
-const deviceName = (data, id) => (data.devices.length > 1 ? data.devices.find((d) => d.id === id)?.name : undefined);
+const deviceName = (data, id) => (data.allDevices.length > 1 ? data.allDevices.find((d) => d.id === id)?.name : undefined);
 const onDevice = (data, id) => (deviceName(data, id) ? ` on ${deviceName(data, id)}` : '');
 
 /** Notes that this partner looked, at most once a day. The record's 14 days start from it. */
@@ -406,7 +410,15 @@ function appsScreen(data) {
 const devicesScreen = (data) => [
   h('h1', {}, 'Devices'),
   !data.devices.length && muted('No device has checked in.'),
-  data.devices.map((d) => row(d.name, `${statusLabel(d.state)} · checked in ${ago(d.lastSeen)}`)),
+  data.devices.map((d) => card(
+    h('b', {}, d.name),
+    muted(`${statusLabel(d.state)} · checked in ${ago(d.lastSeen)}`),
+    button('Remove', () => {
+      if (!confirm(`Remove ${d.name}? Do this only if it was wiped or replaced. It comes back if it checks in again.`)) return;
+      attempt(updateDoc(doc(db, 'users', data.uid, 'devices', d.id), { removedAt: serverTimestamp(), removedBy: auth.currentUser.uid, silent: true }));
+    }, 'quiet'),
+  )),
+  data.devices.length > 0 && muted('Remove a device only if it was wiped or replaced. Only a partner can, and it comes back if it checks in again.'),
 ];
 
 function wordsSection(data) {

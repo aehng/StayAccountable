@@ -41,6 +41,12 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 - Anyone signed in as the monitored person can post false "healthy" check-ins with their own tools. Guarding against that needs device attestation.
 - No privacy policy yet, and Google Play's rules on partner monitoring are unresolved, so distribute by direct install.
 
+## Removing a device
+Only a partner can remove one (for a wiped or replaced device), so the monitored person cannot hide a device. Removing ends its open Missing spell. If it checks in again it returns. The record of what it saw stays.
+
+## Google sign-in on Windows
+The program opens our own page, `desktop.html`, which signs in with Google and posts the token back to the program on the same computer. No separate desktop OAuth client or secret is needed.
+
 ## Several devices on one account
 
 Each device has its own Missing spells and its own alert cooldown: activity on one never ends another's spell or swallows its alert. Alerts and the partner's screens name the device once there is more than one.

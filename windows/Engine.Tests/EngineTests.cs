@@ -38,3 +38,14 @@ public class EngineTests
         Assert.True(filter.Allow("cat", "chrome"));
     }
 }
+
+public class WordWeightTests
+{
+    [Fact]
+    public void PartnerWeightsChangeAddAndTurnOffWords()
+    {
+        var words = new List<Word> { new("kiss", 2), new("sex", 7) };
+        var result = WordList.Apply(words, new Dictionary<string, int> { ["Kiss"] = 0, ["sex"] = 9, ["casino"] = 5, [" "] = 5 });
+        Assert.Equal(new[] { new Word("sex", 9), new Word("casino", 5) }, result);
+    }
+}

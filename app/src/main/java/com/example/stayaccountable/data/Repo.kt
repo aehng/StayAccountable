@@ -42,7 +42,7 @@ val ALERT_DEFAULTS = mapOf("high" to 0, "medium" to 1, "low" to 2, "breaks" to 0
 
 data class Usage(val app: String, val from: Long, val to: Long)
 
-data class Device(val id: String, val name: String, val state: String, val lastSeen: Long)
+data class Device(val id: String, val name: String, val state: String, val lastSeen: Long, val removedAt: Long? = null)
 
 /** A person on either end of a partner link. */
 data class Person(val uid: String, val email: String, val returnCode: String? = null)
@@ -321,11 +321,16 @@ object Repo {
                             it.getString("name").orEmpty(),
                             it.getString("state").orEmpty(),
                             it.getTimestamp("lastSeen", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time ?: 0,
+                            it.getTimestamp("removedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time,
                         )
                     },
                 )
             }
         }
+
+    /** A partner takes a wiped or replaced device off the list. It returns if it checks in again. */
+    fun removeDevice(owner: String, id: String) = userDoc(owner).collection("devices").document(id)
+        .update(mapOf("removedAt" to FieldValue.serverTimestamp(), "removedBy" to uid, "silent" to true))
 
     // Partner linking: I create a code, my partner enters it.
 

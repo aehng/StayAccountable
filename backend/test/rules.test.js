@@ -220,3 +220,17 @@ test('partners mark when they looked and read the counts; plans are out of reach
   await assertFails(setDoc(doc(db('sam'), 'users/sam/stats/2026-01-01'), { high: 0 }));
   await assertFails(setDoc(doc(db('sam'), 'plans/sam'), { keepHistory: true }));
 });
+
+test('only a partner can remove a device, and a check-in brings it back', async () => {
+  const at = () => doc(db('sam'), 'users/sam/devices/d1');
+  const removal = (by) => ({ removedAt: serverTimestamp(), removedBy: by, silent: true });
+  await linkPartner();
+  await assertSucceeds(setDoc(at(), device()));
+  await assertFails(updateDoc(at(), removal('sam')));
+  await assertFails(updateDoc(doc(db('eve'), 'users/sam/devices/d1'), removal('eve')));
+  await assertFails(updateDoc(doc(db('pat'), 'users/sam/devices/d1'), { ...removal('pat'), name: 'x' }));
+  await assertSucceeds(updateDoc(doc(db('pat'), 'users/sam/devices/d1'), removal('pat')));
+  // A check-in that leaves the mark in place is refused; one that replaces the entry clears it.
+  await assertFails(setDoc(at(), device(), { merge: true }));
+  await assertSucceeds(setDoc(at(), device()));
+});

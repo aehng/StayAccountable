@@ -1,7 +1,7 @@
 // The same rules as engine/.../Timeline.kt, so the web and the app draw the same week.
 const BREAKS = new Set(['paused', 'access_lost', 'signed_out', 'service_stopped', 'notifications_off', 'force_stopped',
   'interrupted', 'reinstalled', 'phone_off', 'no_check_in', 'watch_only']);
-const BACK = new Set(['monitoring', 'ok', 'checking_in']);
+const BACK = new Set(['monitoring', 'ok', 'checking_in', 'removed']);
 
 /** Spells without monitoring. `end` is null while one is still going on. */
 export function breaks(moments) {

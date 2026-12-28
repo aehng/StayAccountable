@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StayAccountable: sign in your computer</title>
+  <meta name="referrer" content="no-referrer">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="page">
+    <h1>Sign in this computer</h1>
+    <p>Continue only if you just clicked "Sign in with Google" in StayAccountable on this computer.
+       Once signed in, StayAccountable reads the window in front and your partner sees listed words.</p>
+    <button type="button" class="button" id="go">Sign in with Google</button>
+    <form id="back" method="post" hidden><input name="state"><input name="token"></form>
+    <p id="message" role="status"></p>
+  </main>
+  <script type="module" src="/desktop.js"></script>
+</body>
+</html>

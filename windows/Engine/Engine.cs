@@ -11,6 +11,19 @@ public record Word(string Text, int Severity);
 
 public static class WordList
 {
+    /** The built-in list with a partner's weights over it: 0 turns a word off, and new words are added. */
+    public static List<Word> Apply(IEnumerable<Word> words, IReadOnlyDictionary<string, int> weights)
+    {
+        var changes = new Dictionary<string, int>();
+        foreach (var (text, severity) in weights)
+            if (text.Trim().Length > 0) changes[text.Trim().ToLowerInvariant()] = severity;
+        var list = words.ToList();
+        var known = list.Select(w => w.Text).ToHashSet();
+        return list.Select(w => w with { Severity = changes.GetValueOrDefault(w.Text, w.Severity) }).Where(w => w.Severity > 0)
+            .Concat(changes.Where(c => !known.Contains(c.Key) && c.Value > 0).Select(c => new Word(c.Key, c.Value)))
+            .ToList();
+    }
+
     public static List<Word> Parse(string csv) => csv.Split('\n').Skip(1)
         .Select(line => line.Split(','))
         .Where(p => p.Length == 2 && p[0].Trim().Length > 0 && int.TryParse(p[1].Trim(), out _))

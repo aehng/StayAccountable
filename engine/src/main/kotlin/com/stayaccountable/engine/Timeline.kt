@@ -19,7 +19,7 @@ object Timeline {
         "paused", "access_lost", "signed_out", "service_stopped", "notifications_off", "force_stopped",
         "interrupted", "reinstalled", "phone_off", "no_check_in", "watch_only",
     )
-    private val BACK = setOf("monitoring", "ok", "checking_in")
+    private val BACK = setOf("monitoring", "ok", "checking_in", "removed")
 
     /** Each device has its own spells: activity on one says nothing about another. */
     fun breaks(moments: List<Moment>): List<Break> =

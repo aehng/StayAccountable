@@ -297,14 +297,16 @@ async function announceReturns(context) {
   for (const entry of reported) {
     if (!context.room()) return;
     const device = devices.get(devicePath(entry));
-    if (device && !(device.data.lastSeen > entry.data.lastSeen)) continue;
-    if (device) {
+    const removed = Boolean(device?.data.removedAt);
+    if (device && !removed && !(device.data.lastSeen > entry.data.lastSeen)) continue;
+    const returned = device && !removed;
+    if (returned) {
       const person = nameOf(await db.get(`users/${entry.data.uid}`));
       const message = returnedAlert(person, device.data.name || 'A device');
       if (!(await notifyPartners(context, entry.data.uid, message, 'breaks'))) continue;
     }
     const writes = [db.remove(entry.path)];
-    if (device) writes.push(breakEvent(db, entry.data.uid, 'checking_in', entry.data.deviceId, entry.data.lastSeen, device.data.lastSeen.getTime()));
+    if (returned) writes.push(breakEvent(db, entry.data.uid, 'checking_in', entry.data.deviceId, entry.data.lastSeen, device.data.lastSeen.getTime()));
     await db.commit(writes);
   }
 }
