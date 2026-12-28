@@ -13,9 +13,13 @@ import com.example.stayaccountable.R
 import com.example.stayaccountable.data.Repo
 import com.example.stayaccountable.monitor.Health
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.firebase.firestore.ListenerRegistration
 import com.stayaccountable.engine.MonitorState
 
-/** Home: whether monitoring works, what still needs setting up, and the recent record. */
+/**
+ * Home: whether monitoring works, what still needs setting up, and what the people you are a partner
+ * for have been doing. Your own record is left out on purpose: that is for your partner.
+ */
 class MainActivity : Screen() {
     private var hasPartner = true
 
@@ -26,6 +30,8 @@ class MainActivity : Screen() {
         }
 
     private lateinit var status: LinearLayout
+    // One live query per person watched.
+    private val watched = mutableListOf<ListenerRegistration>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,11 +49,30 @@ class MainActivity : Screen() {
         status = column.group()
         column.button(R.string.partner, Kind.OUTLINED) { startActivity(Intent(this, PartnerActivity::class.java)) }
         column.button(R.string.account, Kind.QUIET, 0) { startActivity(Intent(this, AccountActivity::class.java)) }
-        column.section(R.string.recent_activity)
-        val activity = column.group()
-        listen(Repo.watchEvents(uid) { activity.showEvents(it) })
+        val partnersActivity = column.group()
+        listen(
+            Repo.watchWatching { people ->
+                stopWatched()
+                partnersActivity.removeAllViews()
+                for (person in people) {
+                    partnersActivity.text(person.email, R.style.Section, 24)
+                    val activity = partnersActivity.group()
+                    watched += Repo.watchEvents(person.uid) { activity.showEvents(it.take(10)) }
+                }
+            },
+        )
         listen(Repo.watchPartners { hasPartner = it.isNotEmpty(); render() })
         render()
+    }
+
+    private fun stopWatched() {
+        watched.forEach { it.remove() }
+        watched.clear()
+    }
+
+    override fun onStop() {
+        stopWatched()
+        super.onStop()
     }
 
     override fun onResume() {
