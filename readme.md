@@ -17,7 +17,7 @@ It does not stop you from uninstalling it. The point is that your partner finds 
 
 ## What is recorded
 
-For each match: the word, its severity, the app and the time. Screen text is never sent. In beta (debug) builds the phone also keeps a tuning log of screen text in the app's private storage; see `docs/development.md`. The partner sees severity, app and time, and taps to show the word.
+For each match: the word, its severity, the app, the time, up to eight words either side (numbers, email addresses, web paths and likely passwords removed), a short outline of where it sat, and an on-phone model's guess at whether the context is explicit. The rest of the screen text is never sent. Password, banking and payment apps are not read. In beta (debug) builds the phone also keeps a tuning log of screen text in the app's private storage; see `docs/development.md`. The partner sees severity, app, time and the guess, and taps to show the word and the words around it. No screenshots are taken.
 
 ## Getting started
 

@@ -37,6 +37,14 @@ One JSON line per changed screen: time, app, node count, read time in ms, matche
 adb exec-out run-as com.example.stayaccountable cat files/tuning/previous.jsonl files/tuning/current.jsonl > tuning.jsonl
 ```
 
+## Judging context
+`spec/eval/context-cases.tsv` holds labelled sentences. On a phone with a debug build:
+```
+adb shell am broadcast -n com.example.stayaccountable/.debug.ContextEvalReceiver
+adb logcat -d -s ContextEval
+```
+Each line is expected label, model label, score and milliseconds. Detection events carry `snippet`, `where`, `context` and `score`.
+
 ## Events a timeline can read
 `users/{uid}/events` with `kind: status`. Monitoring is down from `paused`, `access_lost`, `service_stopped`, `notifications_off` or `signed_out` until the next `monitoring`. `force_stopped`, `interrupted`, `phone_off` and `reinstalled` are recorded afterwards and carry `from` (start) and `at` (end). The worker writes `no_check_in` and `checking_in`, both with `from` = the last check-in.
 

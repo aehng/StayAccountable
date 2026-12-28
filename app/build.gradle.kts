@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -17,6 +19,9 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        // The model library is large, so leave out 32-bit x86.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+
         // -PfirebaseEmulator=true points the app at local emulators (reach them with `adb reverse`).
         buildConfigField("boolean", "USE_EMULATOR", (providers.gradleProperty("firebaseEmulator").orNull == "true").toString())
     }
@@ -25,6 +30,10 @@ android {
 
     // The word list is shared with the other clients.
     sourceSets["main"].assets.srcDir(rootProject.file("spec/wordlists"))
+
+    // Google's text embedder model (Apache 2.0), fetched at build time and checked.
+    sourceSets["main"].assets.srcDir("build/models")
+    sourceSets["debug"].assets.srcDir(rootProject.file("spec/eval"))
 
     buildTypes {
         release {
@@ -44,7 +53,26 @@ android {
     }
 }
 
+val fetchModel by tasks.registering {
+    val url = "https://storage.googleapis.com/mediapipe-models/text_embedder/universal_sentence_encoder/float32/latest/universal_sentence_encoder.tflite"
+    val sha256 = "89ad3c74175dd8caa398cc22b657296d94302d20c525c12b58b29420f7249749"
+    val target = layout.buildDirectory.file("models/universal_sentence_encoder.tflite")
+    inputs.property("sha256", sha256)
+    outputs.file(target)
+    doLast {
+        val file = target.get().asFile
+        uri(url).toURL().openStream().use { input -> file.outputStream().use(input::copyTo) }
+        val actual = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+        if (actual != sha256) {
+            file.delete()
+            throw GradleException("The downloaded model does not match its checksum: $actual")
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(fetchModel) }
+
 dependencies {
+    implementation("com.google.mediapipe:tasks-text:0.10.35")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)

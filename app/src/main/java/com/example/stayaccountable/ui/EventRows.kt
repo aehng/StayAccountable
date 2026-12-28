@@ -26,8 +26,15 @@ fun LinearLayout.showEvents(events: List<Event>) {
         line(inner, eventTitle(event), com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
         line(inner, ago(event.at), R.style.Muted)
         if (event.kind == "detection") {
+            when (event.context) {
+                "likely" -> line(inner, "Context looks explicit", R.style.Muted)
+                "harmless" -> line(inner, "Context may be harmless", R.style.Muted)
+                "unclear" -> line(inner, "Context is unclear", R.style.Muted)
+            }
             val word = line(inner, "Tap to show the word", R.style.Muted)
-            card.setOnClickListener { word.text = "“${event.word}”" }
+            card.setOnClickListener {
+                word.text = listOf("“${event.word}”", event.snippet, event.where).filter { it.isNotEmpty() }.joinToString("\n")
+            }
         }
     }
 }

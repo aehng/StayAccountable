@@ -9,6 +9,10 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 | Alert after 3 hours of silence | Short enough to matter, long enough for a flat battery or a tunnel. |
 | Sleep and shutdown of a PC do not alert | Otherwise every night would. A killed or removed app never says goodbye, so it still alerts. |
 | A flagged word pushes the partner, without the word; a burst within 5 minutes is one push | The owner wants the partner told, and nothing shown on the monitored phone. |
+| The partner gets a few words around a match, never a screenshot | Enough to judge what happened. Screenshots could hold passwords, bank details or explicit images. |
+| The text embedder only labels a match | We do not yet know how accurate it is, so it must not be able to hide anything. |
+| Password, banking and payment apps are not read at all | Nothing in them can reach the partner or the tuning log. A bank's website in a browser is still read. |
+| Extra words are hand-picked from the CC0 LDNOOBW V2 list | No credit required. The whole list would flood the partner with false alarms. |
 | Beta builds log screen text on the phone only, newest 20 MB, password fields skipped | Needed to tune matching. It never leaves the phone by itself, can be turned off under Account, and is erased on sign-out. |
 | Breaks are recorded with start and end | So a timeline can show them. Force stop, reinstall and interruption are only known once the app runs again; the worker covers the silence meanwhile. |
 | Word hidden until tapped | Reading the record should not repeat the exposure. |

@@ -21,7 +21,10 @@ import java.security.SecureRandom
 import java.util.UUID
 
 /** A detection or status change, as stored under `users/{uid}/events`. */
-data class Event(val kind: String, val word: String, val severity: Int, val app: String, val status: String, val at: Long)
+data class Event(
+    val kind: String, val word: String, val severity: Int, val app: String, val status: String, val at: Long,
+    val snippet: String = "", val where: String = "", val context: String = "",
+)
 
 data class Device(val name: String, val state: String, val lastSeen: Long)
 
@@ -111,8 +114,9 @@ object Repo {
         me()?.collection("pushTokens")?.document(deviceId(context))?.delete()
     }
 
-    fun recordDetection(context: Context, word: String, severity: Int, app: String) =
-        record(context, mapOf("kind" to "detection", "word" to word, "severity" to severity, "app" to app))
+    /** [detail] holds the snippet, where it sat and the model's label, when there are any. */
+    fun recordDetection(context: Context, word: String, severity: Int, app: String, detail: Map<String, Any>) =
+        record(context, mapOf("kind" to "detection", "word" to word, "severity" to severity, "app" to app) + detail)
 
     fun recordStatus(context: Context, status: String) = record(context, mapOf("kind" to "status", "status" to status))
 
@@ -136,6 +140,9 @@ object Repo {
         app = doc.getString("app").orEmpty(),
         status = doc.getString("status").orEmpty(),
         at = doc.getLong("at") ?: 0,
+        snippet = doc.getString("snippet").orEmpty(),
+        where = doc.getString("where").orEmpty(),
+        context = doc.getString("context").orEmpty(),
     )
 
     fun watchDevices(owner: String, onChange: (List<Device>) -> Unit): ListenerRegistration =
