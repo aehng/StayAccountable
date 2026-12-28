@@ -277,7 +277,7 @@ function timeline(data) {
     ...flags.map((e) => [e.at, () => {
       const context = { likely: 'context looks explicit', harmless: 'looks harmless', unclear: 'context is unclear' }[e.context];
       const tag = severityTag(e.severity);
-      return row(`${tag[1]} word in ${e.app}`, [clock(e.at), deviceName(data, e.deviceId), context, e.fineAt && 'marked fine'].filter(Boolean).join(', '),
+      return row(`${tag[1]} ${e.context === 'picture' ? 'picture' : 'word'} in ${e.app}`, [clock(e.at), deviceName(data, e.deviceId), context, e.fineAt && 'marked fine'].filter(Boolean).join(', '),
         { tag, key: e.id, onclick: () => { location.hash = `#/person/${data.uid}/flag/${e.id}`; } });
     }]),
     ...gaps.map((gap) => [gap.start, () => {
@@ -344,6 +344,17 @@ function flagScreen(data, id) {
   const event = record(data).find((e) => e.id === id);
   if (!event) return [muted('This entry is no longer in the record.')];
   const tag = severityTag(event.severity);
+  const fine = event.fineAt ? muted('Marked as fine. It stays in the record.') : button('This was fine', () => attempt(updateDoc(
+    doc(db, 'users', data.uid, event.held ? 'held' : 'events', id), { fineAt: serverTimestamp(), fineBy: auth.currentUser.uid },
+  )), 'outlined');
+  if (event.context === 'picture') {
+    return [
+      h('h1', {}, `${tag[1]} picture in ${event.app}`),
+      muted(`${dayName(event.at)} at ${clock(event.at)}${onDevice(data, event.deviceId)}. The phone judged what was on screen to be explicit. It can be wrong.`),
+      card(muted('No picture was saved or sent. There is nothing to show beyond the app and the time.')),
+      fine,
+    ];
+  }
   const moved = event.listed != null && event.listed !== event.severity;
   const shown = state.revealed === id;
   return [
@@ -356,9 +367,7 @@ function flagScreen(data, id) {
     ),
     shown ? card(h('b', { style: 'font-size:18px' }, event.word), h('span', {}, event.snippet ?? ''), event.where && muted(`On screen: ${event.where}`))
       : button('Tap to show the word', () => { state.revealed = id; render(); }, 'outlined'),
-    event.fineAt ? muted('Marked as fine. It stays in the record.') : button('This was fine', () => attempt(updateDoc(
-      doc(db, 'users', data.uid, event.held ? 'held' : 'events', id), { fineAt: serverTimestamp(), fineBy: auth.currentUser.uid },
-    )), 'outlined'),
+    fine,
     muted('At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. No picture is taken.'),
   ];
 }

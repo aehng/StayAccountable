@@ -175,7 +175,8 @@ class PersonActivity : PartnerScreen() {
             },
             "marked fine".takeIf { event.fine },
         ).joinToString(", ")
-        rows[event.id] = row("${tag.label} word in ${event.app}", context, tag) { flagId = event.id; open(FLAG) }
+        val what = if (event.context == "picture") "picture" else "word"
+        rows[event.id] = row("${tag.label} $what in ${event.app}", context, tag) { flagId = event.id; open(FLAG) }
     }
 
     private fun LinearLayout.gapRow(gap: Break) {
@@ -200,6 +201,7 @@ class PersonActivity : PartnerScreen() {
         backToPerson()
         val event = data.record.firstOrNull { it.id == flagId } ?: return run { muted("This entry is no longer in the record.") }
         val tag = Tag.of(event.severity)
+        if (event.context == "picture") return pictureFlag(event, tag)
         title("${tag.label} word in ${event.app}")
         muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. A word on screen does not show intent.")
         val guess = card()
@@ -228,6 +230,14 @@ class PersonActivity : PartnerScreen() {
         if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
         else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }
         muted("At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. No picture is taken.", top = 16, size = 13f)
+    }
+
+    private fun LinearLayout.pictureFlag(event: Event, tag: Tag) {
+        title("${tag.label} picture in ${event.app}")
+        muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. The phone judged what was on screen to be explicit. It can be wrong.")
+        card().text("No picture was saved or sent. There is nothing to show beyond the app and the time.", top = 0)
+        if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
+        else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }
     }
 
     private fun LinearLayout.missingAbout() {
