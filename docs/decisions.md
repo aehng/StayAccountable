@@ -16,7 +16,7 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 | Package stays `com.example.stayaccountable` | It matches the existing Firebase app. A store release needs a real name. |
 
 ## Known gaps
-- Push delivery has not been tried: it needs the deployed worker and the service account key.
+- A push sent with the service account reached a phone, but the full path (a stopped phone to the partner's notification) has not been tried on the live project.
 - A partner who only uses Windows gets no notifications.
 - Android reboot and true offline behaviour have not been tested. Nothing has been tested on a real phone since the rewrite.
 - The Windows tray window has not been tried by hand, and it has no installer.

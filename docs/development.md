@@ -33,7 +33,7 @@ curl http://127.0.0.1:8787/__scheduled      # one pass
 
 `adb shell uiautomator dump` briefly detaches accessibility services, so avoid it while testing detection.
 
-## Deploy (not done yet)
+## Deploy (first done 2026-12-27)
 
 Everything here fits the free plans: Firebase Spark for sign-in, data and push delivery, and a Cloudflare Worker that checks every minute and sends the alerts.
 
@@ -57,4 +57,4 @@ Everything here fits the free plans: Firebase Spark for sign-in, data and push d
 
 ### Free plan limits to know
 - One run may make 50 outgoing requests, so a large backlog is sent over several minutes.
-- A run gets 10 ms of CPU time (waiting does not count). This has only been run locally; check `wrangler tail` after deploying.
+- A run gets 10 ms of CPU time (waiting does not count). Check `wrangler tail` or the dashboard if alerts stop.

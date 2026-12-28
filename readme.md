@@ -21,4 +21,4 @@ For each match: the word, its severity, the app and the time. Screen text is nev
 
 ## Getting started
 
-See [docs/development.md](docs/development.md). Before real alerts work, the backend has to be deployed (same document).
+See [docs/development.md](docs/development.md). The same document explains how to deploy the backend.
