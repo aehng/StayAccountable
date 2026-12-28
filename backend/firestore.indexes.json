@@ -1,0 +1,12 @@
+{
+  "indexes": [
+    { "collectionGroup": "events", "queryScope": "COLLECTION_GROUP",
+      "fields": [ { "fieldPath": "kind", "order": "ASCENDING" }, { "fieldPath": "createdAt", "order": "ASCENDING" } ] },
+    { "collectionGroup": "devices", "queryScope": "COLLECTION_GROUP",
+      "fields": [ { "fieldPath": "silent", "order": "ASCENDING" }, { "fieldPath": "lastSeen", "order": "ASCENDING" } ] }
+  ],
+  "fieldOverrides": [
+    { "collectionGroup": "partners", "fieldPath": "removedAt",
+      "indexes": [ { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" } ] }
+  ]
+}

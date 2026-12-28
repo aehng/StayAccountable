@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- For UI Automation (System.Windows.Automation). -->
+    <UseWPF>true</UseWPF>
+    <AssemblyName>StayAccountable</AssemblyName>
+    <RootNamespace>StayAccountable.Client</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine/Engine.csproj" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <None Include="../../spec/wordlists/default.csv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../app/google-services.json" Condition="Exists('../../app/google-services.json')" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

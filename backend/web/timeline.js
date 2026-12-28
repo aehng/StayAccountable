@@ -1,0 +1,49 @@
+// The same rules as engine/.../Timeline.kt, so the web and the app draw the same week.
+const BREAKS = new Set(['paused', 'access_lost', 'signed_out', 'service_stopped', 'notifications_off', 'force_stopped',
+  'interrupted', 'reinstalled', 'phone_off', 'no_check_in', 'watch_only']);
+const BACK = new Set(['monitoring', 'ok', 'checking_in']);
+
+/** Spells without monitoring. `end` is null while one is still going on. */
+export function breaks(moments) {
+  const done = [];
+  let open = null;
+  const close = (at) => {
+    if (open) done.push({ ...open, end: at });
+    open = null;
+  };
+  for (const { id, at, severity, status, from } of [...moments].sort((a, b) => a.at - b.at)) {
+    if (severity != null) close(at);
+    else if (status === 'checking_in' && from != null) {
+      // The whole quiet spell, so the open entry for it is dropped.
+      if (open?.status === 'no_check_in') open = null;
+      done.push({ id, status, start: from, end: at });
+    } else if (BACK.has(status)) close(at);
+    else if (!BREAKS.has(status)) continue;
+    else if (status === 'no_check_in') open = { id, status, start: from ?? at, end: null };
+    else if (from != null) done.push({ id, status, start: from, end: at });
+    else if (!open) open = { id, status, start: at, end: null };
+  }
+  if (open) done.push(open);
+  return done.sort((a, b) => a.start - b.start);
+}
+
+/** Seven days in local time, oldest first, with each mark as fractions of its day. */
+export function week(moments, now) {
+  const gaps = breaks(moments);
+  const today = new Date(now);
+  const midnight = (back) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getTime();
+  return [6, 5, 4, 3, 2, 1, 0].map((back) => {
+    const start = midnight(back);
+    const end = midnight(back - 1);
+    const part = (time) => (time - start) / (end - start);
+    const marks = gaps.flatMap((gap) => {
+      const from = Math.max(gap.start, start);
+      const to = Math.min(gap.end ?? now, end);
+      return from < to ? [{ id: gap.id, from: part(from), to: part(to), severity: null }] : [];
+    });
+    const flags = moments.filter((m) => m.severity != null && m.at >= start && m.at < end)
+      .map((m) => ({ id: m.id, from: part(m.at), to: part(m.at), severity: m.severity }))
+      .sort((a, b) => a.from - b.from);
+    return { start, marks: [...marks, ...flags] };
+  });
+}

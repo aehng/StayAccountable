@@ -13,4 +13,13 @@
 .externalNativeBuild
 .cxx
 local.properties
-app/google-services.json
+google-services.json
+build/
+node_modules/
+*.log
+bin/
+obj/
+*.jsonl
+.wrangler/
+.dev.vars
+*firebase-adminsdk*.json

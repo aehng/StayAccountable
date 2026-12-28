@@ -1,0 +1,33 @@
+package com.stayaccountable.engine
+
+/** The few words around a match, with private-looking text removed. This is all of the screen a partner sees. */
+object Excerpt {
+    private const val SIDE = 8
+    private const val LIMIT = 160
+    private const val LONGEST_PHRASE = 4
+
+    fun around(matcher: Matcher, word: String, text: String): String? {
+        val words = Redact.clean(text).split(SPACE).filter { it.isNotEmpty() }
+        for (size in 1..LONGEST_PHRASE) {
+            for (start in 0..words.size - size) {
+                val hit = words.subList(start, start + size).joinToString(" ")
+                if (matcher.match(hit).any { it.word == word }) return cut(words, start, start + size)
+            }
+        }
+        return null
+    }
+
+    private fun cut(words: List<String>, from: Int, to: Int): String {
+        var side = SIDE
+        while (true) {
+            val start = maxOf(0, from - side)
+            val end = minOf(words.size, to + side)
+            val excerpt = (if (start > 0) "… " else "") + words.subList(start, end).joinToString(" ") +
+                (if (end < words.size) " …" else "")
+            if (excerpt.length <= LIMIT || side == 0) return excerpt.take(LIMIT)
+            side--
+        }
+    }
+
+    private val SPACE = Regex("\\s+")
+}

@@ -1,0 +1,42 @@
+# Decisions (2026-12-27)
+
+The owner asked for complete accountability: uninstalling is allowed, but the partner must learn when monitoring stops. These choices were made on the way and can all be changed.
+
+| Choice | Why |
+|---|---|
+| Firebase for sign-in and data, a Cloudflare Worker for alerts | Both free. Firebase's own scheduled functions need the paid Blaze plan. |
+| Push notifications, no email | The owner's choice. The partner needs the Android app signed in to be alerted. |
+| Alert after 3 hours of silence | Short enough to matter, long enough for a flat battery or a tunnel. |
+| Sleep and shutdown of a PC do not alert | Otherwise every night would. A killed or removed app never says goodbye, so it still alerts. |
+| A flagged word pushes the partner, without the word; a burst within 5 minutes is one push | The owner wants the partner told, and nothing shown on the monitored phone. |
+| The partner gets a few words around a match, never a screenshot | Enough to judge what happened. Screenshots could hold passwords, bank details or explicit images. Samsung Internet shares its pages with screen readers only, so there a picture is read on the phone (ML Kit), never saved or sent. |
+| The context model (DistilBERT, on the phone) labels a match and moves its level | On one sitting of real examples it caught 82% at about 5% false alarms, against 34% for the Google embedder it replaced. It can raise or lower a match, never hide it. |
+| A built-in list of password, banking and payment apps is not read; other apps need a partner's approval | Nothing in them can reach the partner or the tuning log. Matched by package name, so a name cannot earn a skip. Banking websites are covered below. |
+| No pause, and no switch for the beta text log | The owner asked that text logging only ever stops automatically, on skipped apps and sites. |
+| Banking websites are skipped by reading the browser's address bar | Chrome, Samsung Internet, Firefox, Edge and Brave. Other browsers are read in full. The last seen site counts while the bar is scrolled away. |
+| While a skip request waits, matches are held where the partner cannot see them | They stay hidden however long it waits, appear if the partner declines or the person withdraws, and are deleted on approval. |
+| An app or site that sounds like a bank gets one suggestion to ask for a skip | Nothing is skipped on a guess. |
+| Google sign-in, and a Google account is the one that lasts | An email account can merge into it and keep its password; nothing unlinks Google. Firebase hides whether an email exists, so the app offers to keep the password after Google replaces it (it remembers `hasPassword` on the user). |
+| An unanswered request reminds the partner after 4 hours, 1 day and 4 days | Apps and sites only. Then it stops. |
+| Explicit context makes a match High; harmless context lowers it one level | Nothing is hidden, and the list's own level is kept on the record. |
+| Partners own the alert level and word weights | The monitored person can only suggest, so neither can be used to dodge. |
+| Setup offers "accountable to each other" (default) or "I only hold my partner accountable" | The second phone is not read. Switching to it after monitoring tells the partner. When mutual, one code links both ways. |
+| Records are deleted 14 days after the partners saw them, or after 90 days unseen; daily counts stay | Storage and privacy. Only the server's settings or a `plans/{uid}` entry can turn it off, so it cannot be used to hide anything. What a waiting request holds stays. Opening a person's page counts as seeing. |
+| App name and time are recorded whenever monitoring is on | Including skipped apps, so nothing is invisible. Kept apart from events, in `usage`. |
+| Extra words are hand-picked from the CC0 LDNOOBW V2 list | No credit required. The whole list would flood the partner with false alarms. |
+| Beta builds log screen text on the phone only, newest 20 MB, password fields skipped | Needed to tune matching. It never leaves the phone by itself, can be turned off under Account, and is erased on sign-out. |
+| Breaks are recorded with start and end | So a timeline can show them. Force stop, reinstall and interruption are only known once the app runs again; the worker covers the silence meanwhile. |
+| Word hidden until tapped | Reading the record should not repeat the exposure. |
+| Nobody can edit or delete events | The person being monitored must not be able to tidy the record. Account deletion and partner removal go through the worker, which tells the partner first. |
+| Text only, no images | Smaller and more private. |
+| Word list is the 117-row list from the old repository | The list that shipped before held test words. It includes mild entries such as "kiss" that may be noisy. |
+| Package stays `com.example.stayaccountable` | It matches the existing Firebase app. A store release needs a real name. |
+
+## Known gaps
+- A push sent with the service account reached a phone, but the full path (a stopped phone to the partner's notification) has not been tried on the live project.
+- A partner who only uses Windows gets no notifications.
+- Android reboot and true offline behaviour have not been tested. Nothing has been tested on a real phone since the rewrite.
+- The Windows tray window has not been tried by hand, and it has no installer.
+- Desktop sign-in may be refused if the Firebase API key is restricted to Android.
+- Anyone signed in as the monitored person can post false "healthy" check-ins with their own tools. Guarding against that needs device attestation.
+- No privacy policy yet, and Google Play's rules on partner monitoring are unresolved, so distribute by direct install.

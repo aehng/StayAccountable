@@ -1,0 +1,102 @@
+using System.IO;
+using System.Net.Http;
+using System.Text.Json.Nodes;
+using StayAccountable.Client;
+using Xunit;
+
+/// <summary>These need the local Firebase emulators (see docs/development.md) and are skipped without them.</summary>
+public sealed class EmulatorFact : FactAttribute
+{
+    public EmulatorFact()
+    {
+        try { using var c = new System.Net.Sockets.TcpClient("127.0.0.1", 8080); }
+        catch { Skip = "Firebase emulators are not running."; }
+    }
+}
+
+public class ClientTests
+{
+    private static readonly FirebaseConfig Config = FirebaseConfig.Emulator("stayaccountable-4830c");
+    private static string TempFile() => Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+
+    private static async Task<Cloud> SignedIn()
+    {
+        var cloud = new Cloud(Config);
+        await cloud.SignUp($"win-{Guid.NewGuid():N}@example.test", "emulator-only-pass");
+        return cloud;
+    }
+
+    [EmulatorFact]
+    public async Task HeartbeatsEventsAndInvitesAreAcceptedByTheSecurityRules()
+    {
+        var cloud = await SignedIn();
+        await cloud.Heartbeat("d1", "Test PC", "ok");
+        await cloud.Heartbeat("d1", "Test PC", "paused");
+        await cloud.Write(Event.Detection("d1", "cat", 8, "notepad"));
+        var code = await cloud.CreateInvite();
+
+        Assert.Equal(8, code.Length);
+        var device = await cloud.Get($"users/{cloud.Uid}/devices/d1");
+        Assert.Equal("paused", (string?)device!["fields"]!["state"]!["stringValue"]);
+    }
+
+    [EmulatorFact]
+    public async Task QueuedEventsSurviveBeingOfflineAndAreSentOnce()
+    {
+        var cloud = await SignedIn();
+        var file = TempFile();
+        var offline = new Outbox(file);
+        offline.Add(Event.StatusChange("d1", "monitoring"));
+        offline.Add(Event.Detection("d1", "cat", 8, "notepad"));
+        var unreachable = new Cloud(Config with { FirestoreUrl = "http://127.0.0.1:1/v1" }, cloud.Session);
+        await offline.Flush(unreachable);
+        Assert.Equal(2, offline.Count);
+
+        var restarted = new Outbox(file);
+        var copy = File.ReadAllText(file);
+        await restarted.Flush(cloud);
+        Assert.Equal(0, restarted.Count);
+
+        // As if the app died after sending but before saving: nothing is duplicated or stuck.
+        File.WriteAllText(file, copy);
+        var again = new Outbox(file);
+        await again.Flush(cloud);
+        Assert.Equal(0, again.Count);
+        var events = await cloud.Get($"users/{cloud.Uid}/events");
+        Assert.Equal(2, events!["documents"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public void ScreenReaderSeesTheTextOfAWindow()
+    {
+        string? text = null;
+        var thread = new Thread(() =>
+        {
+            using var form = new Form { Text = "Reader test", Width = 400, Height = 300 };
+            form.Controls.Add(new TextBox { Multiline = true, Dock = DockStyle.Fill, Text = "typed words about a zebra" });
+            form.Controls.Add(new Label { Dock = DockStyle.Top, Text = "a label about a giraffe" });
+            form.Shown += async (_, _) =>
+            {
+                var handle = form.Handle;
+                // UI Automation must be called from another thread than the window's.
+                text = await Task.Run(() => ScreenReader.Read(handle));
+                form.Close();
+            };
+            Application.Run(form);
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        Assert.Contains("zebra", text);
+        Assert.Contains("giraffe", text);
+    }
+
+    [Fact]
+    public void ConfigReadsTheAndroidFirebaseFile()
+    {
+        var json = """{"project_info":{"project_id":"p1"},"client":[{"api_key":[{"current_key":"k1"}]}]}""";
+        var config = FirebaseConfig.FromGoogleServices(json);
+        Assert.Equal("k1", config.ApiKey);
+        Assert.Contains("/projects/p1/", config.FirestoreUrl + "/projects/" + config.ProjectId + "/");
+    }
+}

@@ -1,0 +1,20 @@
+name = "stayaccountable-alerts"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+# No web address: the worker only runs on its timer.
+workers_dev = false
+
+# Runs every minute on the Workers free plan.
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+FIREBASE_PROJECT_ID = "stayaccountable-4830c"
+# Days a record is kept after the partners saw it, and if they never do. "0" turns one off.
+RETENTION_SEEN_DAYS = "14"
+RETENTION_UNSEEN_DAYS = "90"
+
+[observability]
+enabled = true
+
+# Secret, set with `wrangler secret put` and never committed: FIREBASE_SERVICE_ACCOUNT

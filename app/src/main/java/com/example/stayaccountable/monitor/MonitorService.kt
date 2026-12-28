@@ -1,0 +1,303 @@
+package com.example.stayaccountable.monitor
+
+import android.accessibilityservice.AccessibilityService
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.example.stayaccountable.App
+import com.example.stayaccountable.R
+import com.example.stayaccountable.data.Repo
+import com.example.stayaccountable.ui.MainActivity
+import com.example.stayaccountable.ui.PhoneActivity
+import com.google.firebase.firestore.ListenerRegistration
+import com.stayaccountable.engine.AppSession
+import com.stayaccountable.engine.AppSessions
+import com.stayaccountable.engine.BrowserPages
+import com.stayaccountable.engine.Excerpt
+import com.stayaccountable.engine.Finance
+import com.stayaccountable.engine.Matcher
+import com.stayaccountable.engine.PictureRead
+import com.stayaccountable.engine.RepeatFilter
+import com.stayaccountable.engine.SensitiveApps
+import com.stayaccountable.engine.Sites
+import com.stayaccountable.engine.SkipList
+import com.stayaccountable.engine.SkipRequest
+import com.stayaccountable.engine.Trail
+import com.stayaccountable.engine.Severity
+import com.stayaccountable.engine.Word
+import com.stayaccountable.engine.WordList
+
+/**
+ * Reads on-screen text and records words from the list. Only the few words around a match are sent,
+ * cleaned by [com.stayaccountable.engine.Redact]. Apps in [SensitiveApps] or approved by a partner are not
+ * read, nor are banking websites. Which app is in front, and for how long, is recorded either way.
+ */
+class MonitorService : AccessibilityService() {
+    private lateinit var thread: HandlerThread
+    private lateinit var worker: Handler
+    private lateinit var baseWords: List<Word>
+    @Volatile private lateinit var matcher: Matcher
+    private var weights: ListenerRegistration? = null
+    private val repeats = RepeatFilter()
+    private val judge by lazy { Judge(applicationContext) }
+    private val sessions = AppSessions()
+    private var picture: Picture? = null
+
+    // The built-in skip list plus this person's requests, kept up to date for whoever is signed in.
+    @Volatile private var skips = SkipList(emptyList())
+    private val pages = BrowserPages()
+    private var approvalsFor: String? = null
+    private var approvals: ListenerRegistration? = null
+
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            worker.post {
+                sessions.stop(System.currentTimeMillis())?.let(::recordSession)
+                // The model holds a couple of hundred megabytes, so it is not kept while nobody is looking.
+                judge.close()
+            }
+        }
+    }
+
+    // One piece of screen text and the kinds of view it sits in.
+    private class Seen(val text: String, val path: List<String>, val editable: Boolean)
+
+    // Reads are batched so scrolling stays smooth.
+    @Volatile private var scheduled = false
+    private val read = Runnable {
+        scheduled = false
+        readScreen()
+    }
+
+    override fun onServiceConnected() {
+        baseWords = WordList.parse(assets.open("default.csv").bufferedReader().use { it.readText() })
+        matcher = Matcher(baseWords)
+        thread = HandlerThread("monitor").apply { start() }
+        worker = Handler(thread.looper)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) picture = Picture(this) { worker.post(it) }
+        connected = true
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        Health.report(this)
+        showStatus()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        val app = event.packageName?.toString() ?: return
+        if (app == packageName || app == SYSTEM_UI) return
+        if (!scheduled) {
+            scheduled = true
+            worker.postDelayed(read, READ_DELAY_MS)
+        }
+    }
+
+    private fun readScreen() {
+        val uid = Repo.uid ?: return
+        followApprovals(uid)
+        // The window in front decides, not the last event: keyboards and overlays send events too.
+        val root = rootInActiveWindow ?: return
+        val app = root.packageName?.toString() ?: return
+        if (app == packageName || app == SYSTEM_UI) return
+        sessions.seen(app, System.currentTimeMillis())?.let(::recordSession)
+        Health.alive(this)
+        if (Health.watchOnly(this) || skips.skipsApp(app)) return
+        if (onSkippedSite(app, root)) return
+        val label = appLabel(app)
+        suggestSkip(app, label)
+        val started = SystemClock.elapsedRealtime()
+        val seen = ArrayList<Seen>()
+        val budget = intArrayOf(MAX_NODES)
+        collect(root, emptyList(), seen, budget)
+        val millis = SystemClock.elapsedRealtime() - started
+        report(app, label, seen, MAX_NODES - budget[0], millis)
+        readPicture(app, label, seen)
+    }
+
+    /**
+     * A browser that keeps its page to itself is read from a picture, again every few seconds while it is
+     * in front, because scrolling such a page sends no events.
+     */
+    private fun readPicture(app: String, label: String, tree: List<Seen>) {
+        val reader = picture ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val sharesPage = tree.any { node -> node.path.any { "WebView" in it } }
+        if (!PictureRead.wanted(app, sharesPage) || !getSystemService(PowerManager::class.java).isInteractive) return
+        val started = SystemClock.elapsedRealtime()
+        reader.read { blocks ->
+            val seen = blocks.map { Seen(it, listOf("android.webkit.WebView"), false) }
+            report(app, label, seen, 0, SystemClock.elapsedRealtime() - started)
+        }
+        if (!scheduled) {
+            scheduled = true
+            worker.postDelayed(read, PICTURE_EVERY_MS)
+        }
+    }
+
+    private fun report(app: String, label: String, seen: List<Seen>, nodes: Int, millis: Long) {
+        val screen = seen.joinToString("") { it.text + "\n" }
+        val found = matcher.match(screen)
+        // Recorded for the partner only. Nothing is shown here: a prompt would tell the person what was caught.
+        val judged = ArrayList<String>()
+        for (word in found) {
+            if (!repeats.allow(word.word, app)) continue
+            val detail = describe(word.word, seen)
+            judged += "${word.word}:${detail["context"]}:${detail["score"]}"
+            // Explicit context makes it high and harmless context lowers it; the list's level is kept alongside.
+            val severity = Severity.inContext(word.severity, detail["context"] as? String)
+            val levels = if (severity == word.severity) detail else detail + ("listed" to word.severity)
+            Repo.recordDetection(this, word.word, severity, label, levels, skips.holding(app, pages.site(app)))
+                ?.addOnFailureListener { Log.w(TAG, "Could not record a detection", it) }
+        }
+        Tuning.record(this, label, screen, found.map { it.word } + judged, nodes, millis)
+    }
+
+    private fun followApprovals(uid: String) {
+        if (uid == approvalsFor) return
+        approvals?.remove()
+        skips = SkipList(emptyList())
+        weights?.remove()
+        weights = null
+        matcher = Matcher(baseWords)
+        approvalsFor = uid
+        approvals = Repo.watchAllowed(uid) { list ->
+            skips = SkipList(list.map { SkipRequest(it.id, it.target, it.site, it.approved, it.ended, it.withdrawn) })
+        }
+        weights = Repo.watchWords(uid) { matcher = Matcher(WordList.apply(baseWords, it)) }
+    }
+
+    private fun onSkippedSite(app: String, root: AccessibilityNodeInfo): Boolean {
+        val id = Sites.addressBar(app) ?: return false
+        val bar = root.findAccessibilityNodeInfosByViewId(id).firstOrNull { it.isVisibleToUser }
+        pages.see(app, bar?.text?.toString(), typing = bar?.isFocused == true)
+        return pages.site(app)?.let { skips.skipsSite(it) } == true
+    }
+
+    /** Once per app or site that sounds like a bank or wallet, offers to ask the partner to skip it. */
+    private fun suggestSkip(app: String, label: String) {
+        val site = pages.site(app)
+        val target = site ?: app
+        val name = site ?: label
+        if (!Finance.looksLike(name) && (site != null || !Finance.looksLike(app))) return
+        if (skips.holding(app, site) != null || (site == null && !SensitiveApps.mayBeRequested(app))) return
+        val seen = getSharedPreferences("suggested", MODE_PRIVATE)
+        if (seen.contains(target)) return
+        // Kept so the skip screen can offer it too, until it is asked for or dismissed.
+        seen.edit().putString(target, "${if (site != null) "site" else "app"}|$name").apply()
+        val ask = Intent(this, PhoneActivity::class.java)
+            .putExtra(PhoneActivity.SUGGEST_TARGET, target)
+            .putExtra(PhoneActivity.SUGGEST_NAME, name)
+            .putExtra(PhoneActivity.SUGGEST_SITE, site != null)
+        if (!Health.notificationsOn(this)) return
+        try {
+            NotificationManagerCompat.from(this).notify(
+                target.hashCode(),
+                NotificationCompat.Builder(this, App.CHANNEL_SUGGEST)
+                    .setSmallIcon(R.drawable.ic_shield)
+                    .setContentTitle(getString(R.string.suggest_title, name))
+                    .setContentText(getString(R.string.suggest_body))
+                    .setAutoCancel(true)
+                    .setContentIntent(PendingIntent.getActivity(this, target.hashCode(), ask, PendingIntent.FLAG_IMMUTABLE))
+                    .build(),
+            )
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Notification permission was withdrawn", e)
+        }
+    }
+
+    private fun recordSession(session: AppSession) {
+        Repo.recordUsage(this, appLabel(session.app), session.from, session.to)
+    }
+
+    /** The words around the match, where it sat, and what the on-phone model makes of it. */
+    private fun describe(word: String, seen: List<Seen>): Map<String, Any> {
+        for (node in seen) {
+            val excerpt = Excerpt.around(matcher, word, node.text) ?: continue
+            val detail = mutableMapOf<String, Any>("snippet" to excerpt, "where" to Trail.of(node.path, node.editable))
+            judge.judge(excerpt)?.let {
+                detail["context"] = it.label
+                detail["score"] = it.score.toDouble()
+            }
+            return detail
+        }
+        return emptyMap()
+    }
+
+    private fun collect(node: AccessibilityNodeInfo, above: List<String>, out: MutableList<Seen>, budget: IntArray) {
+        if (budget[0]-- <= 0 || !node.isVisibleToUser) return
+        if (node.isPassword) return
+        val path = above + node.className?.toString().orEmpty()
+        node.text?.let { out.add(Seen(it.toString(), path, node.isEditable)) }
+        node.contentDescription?.let { out.add(Seen(it.toString(), path, node.isEditable)) }
+        for (i in 0 until node.childCount) node.getChild(i)?.let { collect(it, path, out, budget) }
+    }
+
+    private fun appLabel(app: String): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString()
+    }.getOrDefault(app)
+
+    private fun openApp() =
+        PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+
+    private fun showStatus() = post(
+        NOTIFICATION_STATUS,
+        NotificationCompat.Builder(this, App.CHANNEL_STATUS).setContentTitle(getString(R.string.status_title))
+            .setContentText(getString(R.string.status_body)).setOngoing(true),
+    )
+
+    private fun post(id: Int, builder: NotificationCompat.Builder) {
+        if (!Health.notificationsOn(this)) return
+        try {
+            NotificationManagerCompat.from(this)
+                .notify(id, builder.setSmallIcon(R.drawable.ic_shield).setContentIntent(openApp()).build())
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Notification permission was withdrawn", e)
+        }
+    }
+
+    // Called when the user turns the service off, but also when Android only detaches it for a moment
+    // (a UI test tool, an app update). Look again shortly, so only a real stop is reported.
+    override fun onUnbind(intent: Intent?): Boolean {
+        connected = false
+        unregisterReceiver(screenOff)
+        sessions.stop(System.currentTimeMillis())?.let(::recordSession)
+        approvals?.remove()
+        approvalsFor = null
+        NotificationManagerCompat.from(this).cancel(NOTIFICATION_STATUS)
+        val context = applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({ Health.report(context) }, RECHECK_DELAY_MS)
+        worker.post {
+            judge.close()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) picture?.close()
+        }
+        thread.quitSafely()
+        return super.onUnbind(intent)
+    }
+
+    override fun onInterrupt() = Unit
+
+    companion object {
+        @Volatile var connected = false
+            private set
+        val processStart = SystemClock.elapsedRealtime()
+
+        private const val TAG = "MonitorService"
+        private const val SYSTEM_UI = "com.android.systemui"
+        private const val READ_DELAY_MS = 700L
+        private const val MAX_NODES = 3000
+        private const val PICTURE_EVERY_MS = 4000L
+        private const val RECHECK_DELAY_MS = 4000L
+        private const val NOTIFICATION_STATUS = 2
+    }
+}

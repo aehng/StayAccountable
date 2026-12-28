@@ -1,0 +1,164 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isUser(uid) { return signedIn() && request.auth.uid == uid; }
+    function partnerLink(uid) { return /databases/$(database)/documents/users/$(uid)/partners/$(request.auth.uid); }
+    // A removed partner loses access at once, while the link waits for the worker to announce it.
+    function isPartnerOf(uid) {
+      return signedIn() && exists(partnerLink(uid)) && !('removedAt' in get(partnerLink(uid)).data);
+    }
+
+    match /users/{uid} {
+      allow read: if isUser(uid) || isPartnerOf(uid);
+      // Writing deleteRequested asks the worker to tell the partner and erase the account.
+      allow create, update: if isUser(uid);
+
+      // The monitored person can add to their record but never change or erase it.
+      match /events/{eventId} {
+        allow read: if isUser(uid) || isPartnerOf(uid);
+        allow create: if isUser(uid)
+          && request.resource.data.kind in ['detection', 'status']
+          && request.resource.data.createdAt == request.time;
+        // A partner can say a flag was fine. The flag itself stays as it was.
+        allow update: if isPartnerOf(uid) && marksFine();
+      }
+
+      function marksFine() {
+        return resource.data.kind == 'detection'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fineAt', 'fineBy'])
+          && request.resource.data.fineAt == request.time
+          && request.resource.data.fineBy == request.auth.uid;
+      }
+
+      // Daily counts left behind when detailed records are deleted. Written by the server only.
+      match /stats/{day} {
+        allow read: if isPartnerOf(uid);
+      }
+
+      // Which app was in front and when. Added to, never changed.
+      match /usage/{id} {
+        allow read: if isUser(uid) || isPartnerOf(uid);
+        allow create: if isUser(uid) && request.resource.data.createdAt == request.time;
+      }
+
+      // Requests to leave an app or website unread. A partner decides each one once, or the person
+      // withdraws it while it waits. None can be removed, so what was held under it stays accounted for.
+      match /allowed/{id} {
+        allow read: if isUser(uid) || isPartnerOf(uid);
+        allow create: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['target', 'name', 'kind', 'reason', 'requestedAt'])
+          && request.resource.data.kind in ['app', 'site']
+          && request.resource.data.requestedAt == request.time;
+        allow update: if (isPartnerOf(uid)
+            && !('approved' in resource.data)
+            && !('withdrawnAt' in resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approved', 'decidedBy', 'decidedAt'])
+            && request.resource.data.approved is bool
+            && request.resource.data.decidedAt == request.time)
+          // Withdrawing shows the partner what was held.
+          || (isUser(uid)
+            && !('approved' in resource.data)
+            && !('withdrawnAt' in resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['withdrawnAt'])
+            && request.resource.data.withdrawnAt == request.time)
+          // Ending an approval only brings monitoring back, so either side may.
+          || ((isUser(uid) || isPartnerOf(uid))
+            && resource.data.get('approved', null) == true
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['endedAt'])
+            && request.resource.data.endedAt == request.time);
+      }
+
+      // Matches from something with a request waiting. Hidden unless it is declined or withdrawn;
+      // the worker deletes them on approval.
+      match /held/{id} {
+        allow create: if isUser(uid)
+          && request.resource.data.createdAt == request.time
+          && requestState(uid, request.resource.data.request) != true;
+        allow read: if isPartnerOf(uid) && requestState(uid, resource.data.request) == false;
+        allow update: if isPartnerOf(uid) && marksFine() && requestState(uid, resource.data.request) == false;
+      }
+
+      // true approved, false declined or withdrawn, null waiting. A missing request allows nothing.
+      function requestState(owner, id) {
+        let data = get(/databases/$(database)/documents/users/$(owner)/allowed/$(id)).data;
+        return 'withdrawnAt' in data ? false : data.get('approved', null);
+      }
+
+      match /devices/{deviceId} {
+        allow read: if isUser(uid) || isPartnerOf(uid);
+        // silent is the worker's mark that it has handled this device going quiet; a check-in clears it.
+        allow create, update: if isUser(uid)
+          && request.resource.data.lastSeen == request.time
+          && request.resource.data.silent == false;
+      }
+
+      match /partners/{partnerUid} {
+        allow read: if isUser(uid) || isUser(partnerUid);
+        allow create: if isUser(partnerUid) && partnerUid != uid && inviteFrom(uid, request.resource.data.code);
+        // The monitored person can only mark a link removed, so the partner is always told.
+        allow update: if isUser(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['removedAt'])
+          && request.resource.data.removedAt == request.time;
+        // What notifies this partner, per kind: 0 right away, 1 in a daily summary, 2 never.
+        // And seenAt, when they last looked at the record, which starts its clock for deletion.
+        allow update: if isUser(partnerUid)
+          && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['alerts'])
+              && request.resource.data.alerts.keys().toSet() == ['high', 'medium', 'low', 'breaks'].toSet()
+              && request.resource.data.alerts.values().toSet().difference([0, 1, 2].toSet()).size() == 0)
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seenAt'])
+              && request.resource.data.seenAt == request.time));
+        allow delete: if isUser(partnerUid);
+      }
+
+      // Word weights over the built-in list, set by partners. 0 turns a word off.
+      match /words/{word} {
+        allow read: if isUser(uid) || isPartnerOf(uid);
+        allow create, update: if isPartnerOf(uid)
+          && request.resource.data.keys().hasOnly(['severity', 'by', 'updatedAt'])
+          && request.resource.data.severity is int
+          && request.resource.data.severity >= 0 && request.resource.data.severity <= 10
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isPartnerOf(uid);
+      }
+
+      // Weights the person would like. A partner applies or dismisses them.
+      match /suggestions/{word} {
+        allow read: if isUser(uid) || isPartnerOf(uid);
+        allow create, update: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['severity', 'reason', 'createdAt'])
+          && request.resource.data.severity is int
+          && request.resource.data.severity >= 0 && request.resource.data.severity <= 10
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isUser(uid) || isPartnerOf(uid);
+      }
+
+      function inviteFrom(owner, code) {
+        let invite = get(/databases/$(database)/documents/invites/$(code));
+        return invite != null
+          && invite.data.ownerUid == owner
+          && request.time < invite.data.createdAt + duration.value(48, 'h');
+      }
+
+      // Pointers to the people this user is a partner for. Access itself comes from their partners list.
+      match /watching/{ownerUid} {
+        allow read, write: if isUser(uid);
+      }
+
+      // Where to send this user's push notifications.
+      match /pushTokens/{deviceId} {
+        allow read, write: if isUser(uid);
+      }
+    }
+
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerEmail == request.auth.token.email
+        && request.resource.data.createdAt == request.time;
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+  }
+}
