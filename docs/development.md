@@ -46,7 +46,8 @@ adb logcat -d -s ContextEval
 Each line is expected label, model label, score and milliseconds. Detection events carry `snippet`, `where`, `context` and `score`.
 
 ## Apps left unread and app use
-`users/{uid}/allowed/{package}`: `name`, `reason`, `requestedAt` from the owner; `approved`, `decidedBy`, `decidedAt` from a partner. A request also writes a `status` event `allow_requested`.
+`users/{uid}/allowed/{id}`: `target` (package or site), `name`, `kind`, `reason`, `requestedAt` from the owner; `approved`, `decidedBy`, `decidedAt` from a partner, once; `endedAt` from either to end an approval. Requests are never removed. A request also writes a `status` event `allow_requested`.
+`users/{uid}/held/{id}`: a detection plus `request`. Written instead of an event while that request is waiting. A partner can read it only if the request was declined.
 `users/{uid}/usage`: `app`, `from`, `to`. A long stretch is written every 10 minutes.
 
 ## Events a timeline can read

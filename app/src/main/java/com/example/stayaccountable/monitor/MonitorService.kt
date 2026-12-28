@@ -19,15 +19,19 @@ import com.example.stayaccountable.App
 import com.example.stayaccountable.R
 import com.example.stayaccountable.data.Repo
 import com.example.stayaccountable.ui.MainActivity
+import com.example.stayaccountable.ui.PartnerActivity
 import com.google.firebase.firestore.ListenerRegistration
 import com.stayaccountable.engine.AppSession
 import com.stayaccountable.engine.AppSessions
 import com.stayaccountable.engine.BrowserPages
 import com.stayaccountable.engine.Excerpt
+import com.stayaccountable.engine.Finance
 import com.stayaccountable.engine.Matcher
 import com.stayaccountable.engine.RepeatFilter
 import com.stayaccountable.engine.SensitiveApps
 import com.stayaccountable.engine.Sites
+import com.stayaccountable.engine.SkipList
+import com.stayaccountable.engine.SkipRequest
 import com.stayaccountable.engine.Trail
 import com.stayaccountable.engine.WordList
 
@@ -44,9 +48,8 @@ class MonitorService : AccessibilityService() {
     private val judge by lazy { Judge(applicationContext) }
     private val sessions = AppSessions()
 
-    // The apps a partner approved leaving unread, kept up to date for whoever is signed in.
-    @Volatile private var approved: Set<String> = emptySet()
-    @Volatile private var approvedSites: Set<String> = emptySet()
+    // The built-in skip list plus this person's requests, kept up to date for whoever is signed in.
+    @Volatile private var skips = SkipList(emptyList())
     private val pages = BrowserPages()
     private var approvalsFor: String? = null
     private var approvals: ListenerRegistration? = null
@@ -95,9 +98,10 @@ class MonitorService : AccessibilityService() {
         if (app == packageName || app == SYSTEM_UI) return
         sessions.seen(app, System.currentTimeMillis())?.let(::recordSession)
         Health.alive(this)
-        if (SensitiveApps.skip(app, approved)) return
+        if (skips.skipsApp(app)) return
         if (onSkippedSite(app, root)) return
         val label = appLabel(app)
+        suggestSkip(app, label)
         val started = SystemClock.elapsedRealtime()
         val seen = ArrayList<Seen>()
         val budget = intArrayOf(MAX_NODES)
@@ -112,7 +116,7 @@ class MonitorService : AccessibilityService() {
             if (!repeats.allow(word.word, app)) continue
             val detail = describe(word.word, seen)
             judged += "${word.word}:${detail["context"]}:${detail["score"]}"
-            Repo.recordDetection(this, word.word, word.severity, label, detail)
+            Repo.recordDetection(this, word.word, word.severity, label, detail, skips.holding(app, pages.site(app)))
                 ?.addOnFailureListener { Log.w(TAG, "Could not record a detection", it) }
         }
         Tuning.record(this, label, screen, found.map { it.word } + judged, nodes, millis)
@@ -121,13 +125,10 @@ class MonitorService : AccessibilityService() {
     private fun followApprovals(uid: String) {
         if (uid == approvalsFor) return
         approvals?.remove()
-        approved = emptySet()
-        approvedSites = emptySet()
+        skips = SkipList(emptyList())
         approvalsFor = uid
         approvals = Repo.watchAllowed(uid) { list ->
-            val (sites, apps) = list.filter { it.approved == true }.partition { it.site }
-            approved = apps.map { it.app }.toSet()
-            approvedSites = sites.map { it.app }.toSet()
+            skips = SkipList(list.map { SkipRequest(it.id, it.target, it.site, it.approved, it.ended) })
         }
     }
 
@@ -135,7 +136,38 @@ class MonitorService : AccessibilityService() {
         val id = Sites.addressBar(app) ?: return false
         val bar = root.findAccessibilityNodeInfosByViewId(id).firstOrNull { it.isVisibleToUser }
         pages.see(app, bar?.text?.toString(), typing = bar?.isFocused == true)
-        return pages.site(app)?.let { Sites.skip(it, approvedSites) } == true
+        return pages.site(app)?.let { skips.skipsSite(it) } == true
+    }
+
+    /** Once per app or site that sounds like a bank or wallet, offers to ask the partner to skip it. */
+    private fun suggestSkip(app: String, label: String) {
+        val site = pages.site(app)
+        val target = site ?: app
+        val name = site ?: label
+        if (!Finance.looksLike(name) && (site != null || !Finance.looksLike(app))) return
+        if (skips.holding(app, site) != null || (site == null && !SensitiveApps.mayBeRequested(app))) return
+        val seen = getSharedPreferences("suggested", MODE_PRIVATE)
+        if (seen.getBoolean(target, false)) return
+        seen.edit().putBoolean(target, true).apply()
+        val ask = Intent(this, PartnerActivity::class.java)
+            .putExtra(PartnerActivity.SUGGEST_TARGET, target)
+            .putExtra(PartnerActivity.SUGGEST_NAME, name)
+            .putExtra(PartnerActivity.SUGGEST_SITE, site != null)
+        if (!Health.notificationsOn(this)) return
+        try {
+            NotificationManagerCompat.from(this).notify(
+                target.hashCode(),
+                NotificationCompat.Builder(this, App.CHANNEL_SUGGEST)
+                    .setSmallIcon(R.drawable.ic_shield)
+                    .setContentTitle(getString(R.string.suggest_title, name))
+                    .setContentText(getString(R.string.suggest_body))
+                    .setAutoCancel(true)
+                    .setContentIntent(PendingIntent.getActivity(this, target.hashCode(), ask, PendingIntent.FLAG_IMMUTABLE))
+                    .build(),
+            )
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Notification permission was withdrawn", e)
+        }
     }
 
     private fun recordSession(session: AppSession) {

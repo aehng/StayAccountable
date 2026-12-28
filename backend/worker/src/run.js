@@ -88,21 +88,21 @@ async function deleteAccounts(context) {
     await db.commit([db.merge(account.path, { deletionNotified: true })]);
   }
 
-  const under = (name) => db.list(`users/${uid}/${name}`, name === 'events' || name === 'usage' ? EVENT_PAGE : 50);
-  const [events, usage, allowed, devices, partners, watching, tokens] = [
-    await under('events'), await under('usage'), await under('allowed'), await under('devices'), await under('partners'),
+  const under = (name) => db.list(`users/${uid}/${name}`, ['events', 'usage', 'held'].includes(name) ? EVENT_PAGE : 50);
+  const [events, usage, held, allowed, devices, partners, watching, tokens] = [
+    await under('events'), await under('usage'), await under('held'), await under('allowed'), await under('devices'), await under('partners'),
     await under('watching'), await under('pushTokens'),
   ];
   const invites = await db.query({ collection: 'invites', where: [['ownerUid', 'EQUAL', uid]] });
   const paths = [
-    ...[events, usage, allowed, devices, partners, watching, tokens, invites].flat().map((d) => d.path),
+    ...[events, usage, held, allowed, devices, partners, watching, tokens, invites].flat().map((d) => d.path),
     ...partners.map((p) => `users/${p.id}/watching/${uid}`),
     ...watching.map((w) => `users/${w.id}/partners/${uid}`),
     ...devices.map((d) => `quiet/${uid}_${d.id}`),
   ];
   await db.commit(paths.map((path) => db.remove(path)));
   // More than one page of history: finish on a later run.
-  if (events.length === EVENT_PAGE || usage.length === EVENT_PAGE) return;
+  if ([events, usage, held].some((page) => page.length === EVENT_PAGE)) return;
 
   await deleteSignIn(context, uid);
   await db.commit([db.remove(account.path), db.remove(`pushes/${uid}`)]);

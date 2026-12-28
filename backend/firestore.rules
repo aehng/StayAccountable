@@ -28,18 +28,37 @@ service cloud.firestore {
         allow create: if isUser(uid) && request.resource.data.createdAt == request.time;
       }
 
-      // Apps left unread at the person's request. Only a partner can approve one.
-      match /allowed/{app} {
+      // Requests to leave an app or website unread. A partner decides each one once. None can be
+      // removed, so what was held under it stays accounted for.
+      match /allowed/{id} {
         allow read: if isUser(uid) || isPartnerOf(uid);
         allow create: if isUser(uid)
-          && request.resource.data.keys().hasOnly(['name', 'kind', 'reason', 'requestedAt'])
+          && request.resource.data.keys().hasOnly(['target', 'name', 'kind', 'reason', 'requestedAt'])
           && request.resource.data.kind in ['app', 'site']
           && request.resource.data.requestedAt == request.time;
-        allow update: if isPartnerOf(uid)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approved', 'decidedBy', 'decidedAt'])
-          && request.resource.data.approved is bool
-          && request.resource.data.decidedAt == request.time;
-        allow delete: if isUser(uid) || isPartnerOf(uid);
+        allow update: if (isPartnerOf(uid)
+            && !('approved' in resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approved', 'decidedBy', 'decidedAt'])
+            && request.resource.data.approved is bool
+            && request.resource.data.decidedAt == request.time)
+          // Ending an approval only brings monitoring back, so either side may.
+          || ((isUser(uid) || isPartnerOf(uid))
+            && resource.data.get('approved', null) == true
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['endedAt'])
+            && request.resource.data.endedAt == request.time);
+      }
+
+      // Matches from something with a request waiting. Hidden unless the partner declines.
+      match /held/{id} {
+        allow create: if isUser(uid)
+          && request.resource.data.createdAt == request.time
+          && requestState(uid, request.resource.data.request) != true;
+        allow read: if isPartnerOf(uid) && requestState(uid, resource.data.request) == false;
+      }
+
+      // true approved, false declined, null waiting. A request that does not exist allows nothing.
+      function requestState(owner, id) {
+        return get(/databases/$(database)/documents/users/$(owner)/allowed/$(id)).data.get('approved', null);
       }
 
       match /devices/{deviceId} {

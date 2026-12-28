@@ -11,6 +11,9 @@ import com.example.stayaccountable.R
 import com.example.stayaccountable.data.Repo
 
 class PartnerActivity : Screen() {
+    // Targets with a request waiting or in force, so the same one is not asked twice.
+    private var requested: Set<String> = emptySet()
+
     override fun onStart() {
         super.onStart()
         val column = column()
@@ -76,11 +79,14 @@ class PartnerActivity : Screen() {
             listen(
                 Repo.watchAllowed(uid) { list ->
                     unread.removeAllViews()
+                    requested = list.filter { it.active }.map { it.target }.toSet()
                     for (entry in list) {
                         val card = unread.card(8)
                         card.text(entry.name, com.google.android.material.R.style.TextAppearance_Material3_BodyLarge, 0)
-                        card.text(allowedState(entry.approved))
-                        card.button(R.string.remove, Kind.QUIET, 0) { Repo.removeAllowed(uid, entry.app).addOnFailureListener(::failed) }
+                        card.text(allowedState(entry))
+                        if (entry.approved == true && !entry.ended) {
+                            card.button(R.string.stop_skipping, Kind.QUIET, 0) { Repo.endAllowed(uid, entry.id).addOnFailureListener(::failed) }
+                        }
                     }
                 },
             )
@@ -101,7 +107,7 @@ class PartnerActivity : Screen() {
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = packageManager.queryIntentActivities(launcher, 0)
             .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
-            .filter { it.first != packageName && !SensitiveApps.skip(it.first) && SensitiveApps.mayBeRequested(it.first) }
+            .filter { it.first != packageName && it.first !in requested && !SensitiveApps.skip(it.first) && SensitiveApps.mayBeRequested(it.first) }
             .distinctBy { it.first }.sortedBy { it.second.lowercase() }
         MaterialAlertDialogBuilder(this).setTitle(R.string.ask_skip)
             .setItems(apps.map { it.second }.toTypedArray()) { _, i -> askReason(apps[i].first, apps[i].second) }
@@ -113,7 +119,11 @@ class PartnerActivity : Screen() {
         MaterialAlertDialogBuilder(this).setTitle(R.string.ask_skip_site).setView(input)
             .setPositiveButton(R.string.send_request) { _, _ ->
                 val host = Sites.host(input.text.toString())
-                if (host == null) toast(getString(R.string.not_a_site)) else askReason(host, host, site = true)
+                when {
+                    host == null -> toast(getString(R.string.not_a_site))
+                    host in requested || Sites.skip(host) -> toast(getString(R.string.already_skipped))
+                    else -> askReason(host, host, site = true)
+                }
             }
             .setNegativeButton(R.string.cancel, null).show()
     }
@@ -130,6 +140,17 @@ class PartnerActivity : Screen() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Repo.uid == null) finish()
+        if (Repo.uid == null) return finish()
+        // Opened from a suggestion: go straight to the reason.
+        val target = intent.getStringExtra(SUGGEST_TARGET)
+        if (target != null && savedInstanceState == null) {
+            askReason(target, intent.getStringExtra(SUGGEST_NAME) ?: target, intent.getBooleanExtra(SUGGEST_SITE, false))
+        }
+    }
+
+    companion object {
+        const val SUGGEST_TARGET = "suggest_target"
+        const val SUGGEST_NAME = "suggest_name"
+        const val SUGGEST_SITE = "suggest_site"
     }
 }

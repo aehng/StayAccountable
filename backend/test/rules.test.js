@@ -2,7 +2,7 @@ const { test, before, after, beforeEach } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, serverTimestamp, deleteField, Timestamp } = require('firebase/firestore');
+const { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, serverTimestamp, deleteField, Timestamp, query, where } = require('firebase/firestore');
 
 let env;
 before(async () => {
@@ -104,20 +104,52 @@ test('server-only collections are closed to clients', async () => {
   await assertFails(deleteDoc(doc(db('sam'), 'quiet/sam_d1')));
 });
 
-const request = () => ({ kind: 'app', name: 'My Bank', reason: 'banking', requestedAt: serverTimestamp() });
+const request = () => ({ target: 'com.example.shop', kind: 'app', name: 'Shop', reason: 'private', requestedAt: serverTimestamp() });
 const decision = (approved) => ({ approved, decidedBy: 'pat', decidedAt: serverTimestamp() });
-const allowed = (uid) => doc(db(uid), 'users/sam/allowed/com.example.mybank');
+const allowed = (uid) => doc(db(uid), 'users/sam/allowed/r1');
+const held = () => ({ kind: 'detection', request: 'r1', word: 'cat', severity: 8, app: 'Shop', at: 1, createdAt: serverTimestamp() });
+const heldDoc = (uid, id = 'h1') => doc(db(uid), `users/sam/held/${id}`);
+const heldList = (uid) => getDocs(query(collection(db(uid), 'users/sam/held'), where('request', '==', 'r1')));
 
-test('only a partner can approve an app to be left unread', async () => {
+test('only a partner decides a request, once, and nobody can remove it', async () => {
   await assertFails(setDoc(allowed('sam'), { ...request(), approved: true }));
   await assertSucceeds(setDoc(allowed('sam'), request()));
   await assertFails(updateDoc(allowed('sam'), decision(true)));
   await assertFails(updateDoc(allowed('eve'), decision(true)));
+  await assertFails(deleteDoc(allowed('sam')));
+  await assertFails(setDoc(allowed('sam'), request()));
+  await assertFails(updateDoc(allowed('sam'), { endedAt: serverTimestamp() }));
   await linkPartner();
   await assertSucceeds(getDoc(allowed('pat')));
   await assertFails(updateDoc(allowed('pat'), { ...decision(true), name: 'Something else' }));
   await assertSucceeds(updateDoc(allowed('pat'), decision(true)));
+  await assertFails(updateDoc(allowed('pat'), decision(false)));
+  await assertSucceeds(updateDoc(allowed('sam'), { endedAt: serverTimestamp() }));
+  await assertFails(deleteDoc(allowed('pat')));
+});
+
+test('held matches stay hidden while waiting and cannot be erased; a decline shows them', async () => {
+  await linkPartner();
+  await assertFails(setDoc(heldDoc('sam'), held()));
+  await assertSucceeds(setDoc(allowed('sam'), request()));
+  await assertSucceeds(setDoc(heldDoc('sam'), held()));
+  await assertFails(heldList('pat'));
+  await assertFails(deleteDoc(heldDoc('sam')));
+  await assertFails(updateDoc(heldDoc('sam'), { word: 'x' }));
   await assertSucceeds(updateDoc(allowed('pat'), decision(false)));
-  await assertFails(setDoc(allowed('sam'), { ...request(), approved: true }));
-  await assertSucceeds(deleteDoc(allowed('sam')));
+  await assertSucceeds(heldList('pat'));
+  await assertFails(heldList('eve'));
+  // A match saved offline that arrives after the decline is still kept.
+  await assertSucceeds(setDoc(heldDoc('sam', 'h2'), held()));
+});
+
+test('approval keeps held matches hidden, also after the skip is ended', async () => {
+  await linkPartner();
+  await assertSucceeds(setDoc(allowed('sam'), request()));
+  await assertSucceeds(setDoc(heldDoc('sam'), held()));
+  await assertSucceeds(updateDoc(allowed('pat'), decision(true)));
+  await assertFails(heldList('pat'));
+  await assertFails(setDoc(heldDoc('sam', 'h2'), held()));
+  await assertSucceeds(updateDoc(allowed('pat'), { endedAt: serverTimestamp() }));
+  await assertFails(heldList('pat'));
 });

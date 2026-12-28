@@ -26,6 +26,9 @@ class App : Application() {
                 NotificationChannel(CHANNEL_STATUS, getString(R.string.channel_status), NotificationManager.IMPORTANCE_LOW),
             )
             manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_SUGGEST, getString(R.string.channel_suggest), NotificationManager.IMPORTANCE_DEFAULT),
+            )
+            manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_PARTNER, getString(R.string.channel_partner), NotificationManager.IMPORTANCE_HIGH),
             )
         }
@@ -36,6 +39,7 @@ class App : Application() {
 
     companion object {
         const val CHANNEL_STATUS = "status"
+        const val CHANNEL_SUGGEST = "suggestions"
         // The worker names this channel when it sends a push.
         const val CHANNEL_PARTNER = "partner"
     }

@@ -69,7 +69,7 @@
     <string name="ask_skip">Ask to skip an app</string>
     <string name="reason">Why?</string>
     <string name="send_request">Ask my partner</string>
-    <string name="request_sent">Sent. The app is still read until your partner approves.</string>
+    <string name="request_sent">Sent. Until your partner answers it is still read, and what is found there is kept from them.</string>
     <string name="approve">Approve</string>
     <string name="decline">Decline</string>
     <string name="stop_allowing">Stop allowing</string>
@@ -82,4 +82,10 @@
     <string name="ask_skip_site">Ask to skip a website</string>
     <string name="site_hint">Website, such as example.com</string>
     <string name="not_a_site">Enter a website such as example.com.</string>
+    <string name="channel_suggest">Skip suggestions</string>
+    <string name="suggest_title">Skip %1$s?</string>
+    <string name="suggest_body">It looks like banking. Tap to ask your partner.</string>
+    <string name="stop_skipping">Read it again</string>
+    <string name="allowed_ended">Approval ended: screen is read</string>
+    <string name="already_skipped">That one is already skipped or waiting.</string>
 </resources>

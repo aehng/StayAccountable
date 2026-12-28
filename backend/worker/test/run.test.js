@@ -192,6 +192,7 @@ test('deleting an account tells the partner and removes everything, including th
   await db.set(`users/${uid}/watching/other`, { email: 'o@example.com' });
   await db.set(`users/${uid}/usage/u1`, { app: 'Chrome' });
   await db.set(`users/${uid}/allowed/com.bank`, { name: 'Bank' });
+  await db.set(`users/${uid}/held/h1`, { word: 'cat' });
   await db.set(`invites/CODE-${uid}`, { ownerUid: uid });
   await db.set(`users/${uid}`, { name: 'hal', deleteRequested: new Date() });
 
@@ -206,6 +207,7 @@ test('deleting an account tells the partner and removes everything, including th
   assert.ok(again, 'the email can be used again, so the old sign-in was removed');
   assert.equal((await db.list(`users/${uid}/usage`)).length, 0);
   assert.equal((await db.list(`users/${uid}/allowed`)).length, 0);
+  assert.equal((await db.list(`users/${uid}/held`)).length, 0);
 });
 
 test('the service account signs a token request Google can verify', async () => {

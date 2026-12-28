@@ -13,7 +13,7 @@ object Sites {
     private val BANKS = setOf(
         "chase.com", "bankofamerica.com", "wellsfargo.com", "citi.com", "usbank.com", "pnc.com", "capitalone.com",
         "usaa.com", "ally.com", "navyfederal.org", "td.com", "truist.com", "macu.com", "americafirst.com",
-        "americanexpress.com", "discover.com", "schwab.com", "fidelity.com", "vanguard.com", "chime.com", "sofi.com",
+        "americanexpress.com", "citibank.com", "discover.com", "schwab.com", "fidelity.com", "vanguard.com", "chime.com", "sofi.com",
         "robinhood.com", "coinbase.com", "paypal.com", "venmo.com", "bitwarden.com", "lastpass.com", "1password.com",
     )
 

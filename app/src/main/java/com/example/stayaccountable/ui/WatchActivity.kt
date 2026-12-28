@@ -2,6 +2,7 @@ package com.example.stayaccountable.ui
 
 import android.os.Bundle
 import com.example.stayaccountable.R
+import com.example.stayaccountable.data.Event
 import com.example.stayaccountable.data.Repo
 
 /** What a partner sees about one person. */
@@ -36,21 +37,33 @@ class WatchActivity : Screen() {
                 }
             },
         )
-        listen(Repo.watchEvents(owner) { activity.showEvents(it) })
+        // The record, plus whatever was held under requests that have since been declined.
+        var events = emptyList<Event>()
+        val held = mutableMapOf<String, List<Event>>()
+        fun showActivity() = activity.showEvents((events + held.values.flatten()).sortedByDescending { it.at }.take(100))
+        listen(Repo.watchEvents(owner) { events = it; showActivity() })
         listen(
             Repo.watchAllowed(owner) { list ->
                 unread.removeAllViews()
+                for (entry in list) {
+                    if (entry.approved == false && entry.id !in held) {
+                        held[entry.id] = emptyList()
+                        listen(Repo.watchHeld(owner, entry.id) { held[entry.id] = it; showActivity() })
+                    }
+                }
                 if (list.isEmpty()) unread.text(getString(R.string.no_requests))
                 for (entry in list) {
                     val card = unread.card(8)
                     card.text(entry.name, com.google.android.material.R.style.TextAppearance_Material3_BodyLarge, 0)
-                    card.text(listOf(allowedState(entry.approved), entry.reason).filter { it.isNotEmpty() }.joinToString(". "))
+                    card.text(listOf(allowedState(entry), entry.reason).filter { it.isNotEmpty() }.joinToString(". "))
                     fun decide(approved: Boolean) {
-                        Repo.decideAllowed(owner, entry.app, approved).addOnFailureListener(::failed)
+                        Repo.decideAllowed(owner, entry.id, approved).addOnFailureListener(::failed)
                     }
-                    if (entry.approved != true) card.button(R.string.approve, Kind.OUTLINED, 4) { decide(true) }
-                    if (entry.approved != false) {
-                        card.button(if (entry.approved == null) R.string.decline else R.string.stop_allowing, Kind.QUIET, 0) { decide(false) }
+                    if (entry.approved == null) {
+                        card.button(R.string.approve, Kind.OUTLINED, 4) { decide(true) }
+                        card.button(R.string.decline, Kind.QUIET, 0) { decide(false) }
+                    } else if (entry.approved && !entry.ended) {
+                        card.button(R.string.stop_allowing, Kind.QUIET, 0) { Repo.endAllowed(owner, entry.id).addOnFailureListener(::failed) }
                     }
                 }
             },

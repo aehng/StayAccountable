@@ -2,6 +2,7 @@ package com.example.stayaccountable.ui
 
 import com.example.stayaccountable.R
 import android.content.Context
+import com.example.stayaccountable.data.Allowed
 import android.text.format.DateUtils
 import com.example.stayaccountable.data.Event
 
@@ -36,10 +37,11 @@ fun eventTitle(event: Event) = when (event.kind) {
     else -> statusLabel(event.status)
 }
 
-fun Context.allowedState(approved: Boolean?): String = getString(
-    when (approved) {
-        true -> R.string.allowed_yes
-        false -> R.string.allowed_no
-        null -> R.string.allowed_waiting
+fun Context.allowedState(entry: Allowed): String = getString(
+    when {
+        entry.approved == null -> R.string.allowed_waiting
+        !entry.approved -> R.string.allowed_no
+        entry.ended -> R.string.allowed_ended
+        else -> R.string.allowed_yes
     },
 )

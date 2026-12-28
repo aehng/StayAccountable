@@ -26,8 +26,13 @@ data class Event(
     val snippet: String = "", val where: String = "", val context: String = "",
 )
 
-/** An app left unread, or a request to. [approved] is null until a partner decides. */
-data class Allowed(val app: String, val name: String, val reason: String, val approved: Boolean?, val site: Boolean)
+/** A request to leave [target] unread. [approved] is null until a partner decides. */
+data class Allowed(
+    val id: String, val target: String, val name: String, val reason: String,
+    val approved: Boolean?, val site: Boolean, val ended: Boolean,
+) {
+    val active get() = approved == null || (approved && !ended)
+}
 
 data class Usage(val app: String, val from: Long, val to: Long)
 
@@ -119,9 +124,17 @@ object Repo {
         me()?.collection("pushTokens")?.document(deviceId(context))?.delete()
     }
 
-    /** [detail] holds the snippet, where it sat and the model's label, when there are any. */
-    fun recordDetection(context: Context, word: String, severity: Int, app: String, detail: Map<String, Any>) =
-        record(context, mapOf("kind" to "detection", "word" to word, "severity" to severity, "app" to app) + detail)
+    /**
+     * [detail] holds the snippet, where it sat and the model's label, when there are any. With [request],
+     * the match is held for that waiting skip request instead of shown.
+     */
+    fun recordDetection(context: Context, word: String, severity: Int, app: String, detail: Map<String, Any>, request: String?) =
+        record(
+            context,
+            mapOf("kind" to "detection", "word" to word, "severity" to severity, "app" to app) + detail +
+                (request?.let { mapOf("request" to it) } ?: emptyMap()),
+            into = if (request == null) "events" else "held",
+        )
 
     fun recordUsage(context: Context, app: String, from: Long, to: Long) =
         me()?.collection("usage")?.add(
@@ -141,31 +154,51 @@ object Repo {
             snapshot?.let { s ->
                 onChange(
                     s.documents.map {
-                        Allowed(it.id, it.getString("name").orEmpty(), it.getString("reason").orEmpty(), it.getBoolean("approved"), it.getString("kind") == "site")
+                        Allowed(
+                            id = it.id,
+                            target = it.getString("target") ?: it.id,
+                            name = it.getString("name").orEmpty(),
+                            reason = it.getString("reason").orEmpty(),
+                            approved = it.getBoolean("approved"),
+                            site = it.getString("kind") == "site",
+                            ended = it.contains("endedAt"),
+                        )
                     },
                 )
             }
         }
 
-    /** Asks the partner to approve leaving [app] unread. It is read as before until they do. */
-    fun askToSkip(context: Context, app: String, name: String, reason: String, site: Boolean = false): Task<Void>? {
-        val request = me()?.collection("allowed")?.document(app) ?: return null
+    /**
+     * Asks the partner to approve leaving [target] unread. Until they answer it is still read, and what is
+     * found there is held where the partner cannot see it. Requests are never removed or replaced.
+     */
+    fun askToSkip(context: Context, target: String, name: String, reason: String, site: Boolean = false): Task<DocumentReference>? {
+        val requests = me()?.collection("allowed") ?: return null
         record(context, mapOf("kind" to "status", "status" to "allow_requested", "app" to name, "reason" to reason, "site" to site))
-        // A new request replaces a declined one.
-        return request.delete().continueWithTask {
-            request.set(mapOf("name" to name, "kind" to if (site) "site" else "app", "reason" to reason, "requestedAt" to FieldValue.serverTimestamp()))
-        }
+        return requests.add(
+            mapOf(
+                "target" to target, "name" to name, "kind" to if (site) "site" else "app",
+                "reason" to reason, "requestedAt" to FieldValue.serverTimestamp(),
+            ),
+        )
     }
 
-    fun removeAllowed(owner: String, app: String) = userDoc(owner).collection("allowed").document(app).delete()
-
-    fun decideAllowed(owner: String, app: String, approved: Boolean) = userDoc(owner).collection("allowed").document(app)
+    fun decideAllowed(owner: String, id: String, approved: Boolean) = userDoc(owner).collection("allowed").document(id)
         .update(mapOf("approved" to approved, "decidedBy" to uid, "decidedAt" to FieldValue.serverTimestamp()))
+
+    /** Ends an approved skip, so it is read again. */
+    fun endAllowed(owner: String, id: String) =
+        userDoc(owner).collection("allowed").document(id).update("endedAt", FieldValue.serverTimestamp())
+
+    /** Matches held under a declined request. The rules hide them while it is waiting or approved. */
+    fun watchHeld(owner: String, request: String, onChange: (List<Event>) -> Unit): ListenerRegistration =
+        userDoc(owner).collection("held").whereEqualTo("request", request)
+            .addSnapshotListener { snapshot, _ -> snapshot?.let { s -> onChange(s.documents.map(::toEvent)) } }
 
     fun recordStatus(context: Context, status: String) = record(context, mapOf("kind" to "status", "status" to status))
 
-    private fun record(context: Context, fields: Map<String, Any>): Task<DocumentReference>? =
-        me()?.collection("events")?.add(
+    private fun record(context: Context, fields: Map<String, Any>, into: String = "events"): Task<DocumentReference>? =
+        me()?.collection(into)?.add(
             fields + mapOf(
                 "deviceId" to deviceId(context),
                 "at" to System.currentTimeMillis(),
