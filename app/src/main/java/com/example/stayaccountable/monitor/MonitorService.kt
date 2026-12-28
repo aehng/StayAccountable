@@ -64,7 +64,11 @@ class MonitorService : AccessibilityService() {
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            worker.post { sessions.stop(System.currentTimeMillis())?.let(::recordSession) }
+            worker.post {
+                sessions.stop(System.currentTimeMillis())?.let(::recordSession)
+                // The model holds a couple of hundred megabytes, so it is not kept while nobody is looking.
+                judge.close()
+            }
         }
     }
 
@@ -150,7 +154,7 @@ class MonitorService : AccessibilityService() {
             if (!repeats.allow(word.word, app)) continue
             val detail = describe(word.word, seen)
             judged += "${word.word}:${detail["context"]}:${detail["score"]}"
-            // Harmless context lowers it a level; the list's level is kept alongside.
+            // Explicit context makes it high and harmless context lowers it; the list's level is kept alongside.
             val severity = Severity.inContext(word.severity, detail["context"] as? String)
             val levels = if (severity == word.severity) detail else detail + ("listed" to word.severity)
             Repo.recordDetection(this, word.word, severity, label, levels, skips.holding(app, pages.site(app)))

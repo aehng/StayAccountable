@@ -213,8 +213,8 @@ class PersonActivity : PartnerScreen() {
             top = 0,
         )
         guess.muted(
-            if (event.listed != null && event.listed > event.severity) "Counted as ${tag.label}, not ${Tag.of(event.listed).label}. It still shows here."
-            else "The phone’s own guess. It never hides a match, but a harmless-looking one may count lower.",
+            if (event.listed != null && event.listed != event.severity) "Counted as ${tag.label}, not ${Tag.of(event.listed).label}. It still shows here."
+            else "The phone’s own guess. It never hides a match, but it can count it higher or lower.",
         )
         if (showWord) {
             val shownWord = card()

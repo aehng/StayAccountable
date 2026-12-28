@@ -337,15 +337,15 @@ function flagScreen(data, id) {
   const event = record(data).find((e) => e.id === id);
   if (!event) return [muted('This entry is no longer in the record.')];
   const tag = severityTag(event.severity);
-  const lowered = event.listed > event.severity;
+  const moved = event.listed != null && event.listed !== event.severity;
   const shown = state.revealed === id;
   return [
     h('h1', {}, `${tag[1]} word in ${event.app}`),
     muted(`${dayName(event.at)} at ${clock(event.at)}. A word on screen does not show intent.`),
     card(
       h('b', {}, { likely: 'Context looks explicit', harmless: 'Context may be harmless', unclear: 'Context is unclear' }[event.context] ?? 'Context was not judged'),
-      muted(lowered ? `Counted as ${tag[1]}, not ${severityTag(event.listed)[1]}. It still shows here.`
-        : 'The phone’s own guess. It never hides a match, but a harmless-looking one may count lower.'),
+      muted(moved ? `Counted as ${tag[1]}, not ${severityTag(event.listed)[1]}. It still shows here.`
+        : 'The phone’s own guess. It never hides a match, but it can count it higher or lower.'),
     ),
     shown ? card(h('b', { style: 'font-size:18px' }, event.word), h('span', {}, event.snippet ?? ''), event.where && muted(`On screen: ${event.where}`))
       : button('Tap to show the word', () => { state.revealed = id; render(); }, 'outlined'),

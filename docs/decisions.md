@@ -10,7 +10,7 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 | Sleep and shutdown of a PC do not alert | Otherwise every night would. A killed or removed app never says goodbye, so it still alerts. |
 | A flagged word pushes the partner, without the word; a burst within 5 minutes is one push | The owner wants the partner told, and nothing shown on the monitored phone. |
 | The partner gets a few words around a match, never a screenshot | Enough to judge what happened. Screenshots could hold passwords, bank details or explicit images. Samsung Internet shares its pages with screen readers only, so there a picture is read on the phone (ML Kit), never saved or sent. |
-| The text embedder only labels a match | We do not yet know how accurate it is, so it must not be able to hide anything. |
+| The context model (DistilBERT, on the phone) labels a match and moves its level | On one sitting of real examples it caught 82% at about 5% false alarms, against 34% for the Google embedder it replaced. It can raise or lower a match, never hide it. |
 | A built-in list of password, banking and payment apps is not read; other apps need a partner's approval | Nothing in them can reach the partner or the tuning log. Matched by package name, so a name cannot earn a skip. Banking websites are covered below. |
 | No pause, and no switch for the beta text log | The owner asked that text logging only ever stops automatically, on skipped apps and sites. |
 | Banking websites are skipped by reading the browser's address bar | Chrome, Samsung Internet, Firefox, Edge and Brave. Other browsers are read in full. The last seen site counts while the bar is scrolled away. |
@@ -18,7 +18,7 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 | An app or site that sounds like a bank gets one suggestion to ask for a skip | Nothing is skipped on a guess. |
 | Google sign-in, and a Google account is the one that lasts | An email account can merge into it and keep its password; nothing unlinks Google. Firebase hides whether an email exists, so the app offers to keep the password after Google replaces it (it remembers `hasPassword` on the user). |
 | An unanswered request reminds the partner after 4 hours, 1 day and 4 days | Apps and sites only. Then it stops. |
-| Context the phone judges harmless lowers a match one level | It is never hidden. The list's own level is kept on the record. |
+| Explicit context makes a match High; harmless context lowers it one level | Nothing is hidden, and the list's own level is kept on the record. |
 | Partners own the alert level and word weights | The monitored person can only suggest, so neither can be used to dodge. |
 | Setup offers "accountable to each other" (default) or "I only hold my partner accountable" | The second phone is not read. Switching to it after monitoring tells the partner. When mutual, one code links both ways. |
 | Records are deleted 14 days after the partners saw them, or after 90 days unseen; daily counts stay | Storage and privacy. Only the server's settings or a `plans/{uid}` entry can turn it off, so it cannot be used to hide anything. What a waiting request holds stays. Opening a person's page counts as seeing. |

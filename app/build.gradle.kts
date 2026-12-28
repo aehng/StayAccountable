@@ -31,8 +31,10 @@ android {
     // The word list is shared with the other clients.
     sourceSets["main"].assets.srcDir(rootProject.file("spec/wordlists"))
 
-    // Google's text embedder model (Apache 2.0), fetched at build time and checked.
-    sourceSets["main"].assets.srcDir("build/models")
+    sourceSets["main"].assets.srcDir("build/context-model")
+
+    // Stored as it is, so the model can be read straight from the installed app.
+    androidResources { noCompress += "onnx" }
     sourceSets["debug"].assets.srcDir(rootProject.file("spec/eval"))
 
     buildTypes {
@@ -53,26 +55,34 @@ android {
     }
 }
 
+// The context classifier: eliasalbouzidi/distilbert-nsfw-text-classifier (Apache 2.0), as the compressed
+// ONNX copy published by jdp8. Fetched at build time at a fixed revision and checked.
 val fetchModel by tasks.registering {
-    val url = "https://storage.googleapis.com/mediapipe-models/text_embedder/universal_sentence_encoder/float32/latest/universal_sentence_encoder.tflite"
-    val sha256 = "89ad3c74175dd8caa398cc22b657296d94302d20c525c12b58b29420f7249749"
-    val target = layout.buildDirectory.file("models/universal_sentence_encoder.tflite")
-    inputs.property("sha256", sha256)
-    outputs.file(target)
+    val base = "https://huggingface.co/jdp8/distilbert-nsfw-text-classifier/resolve/c8578cfc1f8a99098682c715aa1194b7ae506aae"
+    val files = mapOf(
+        "onnx/model_int8.onnx" to ("context.onnx" to "1ab89445dea26129bac038cd6e8c65f220ef2150cc56ede854c807cadfbb3bc7"),
+        "vocab.txt" to ("context-vocab.txt" to "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"),
+    )
+    val folder = layout.buildDirectory.dir("context-model")
+    inputs.property("files", files.values.map { it.second })
+    outputs.dir(folder)
     doLast {
-        val file = target.get().asFile
-        uri(url).toURL().openStream().use { input -> file.outputStream().use(input::copyTo) }
-        val actual = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
-        if (actual != sha256) {
-            file.delete()
-            throw GradleException("The downloaded model does not match its checksum: $actual")
+        for ((remote, local) in files) {
+            val file = folder.get().file(local.first).asFile
+            uri("$base/$remote").toURL().openStream().use { input -> file.outputStream().use(input::copyTo) }
+            val actual = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+            if (actual != local.second) {
+                file.delete()
+                throw GradleException("$remote does not match its checksum: $actual")
+            }
         }
     }
 }
 tasks.named("preBuild") { dependsOn(fetchModel) }
 
 dependencies {
-    implementation("com.google.mediapipe:tasks-text:0.10.35")
+    // Runs the context classifier on the phone.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     // On-phone text recognition, for browsers that do not share their page.
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation(libs.androidx.core.ktx)
