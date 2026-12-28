@@ -40,6 +40,9 @@ adb exec-out run-as com.example.stayaccountable cat files/tuning/previous.jsonl 
 ## Google sign-in
 The provider is on in Firebase, and each signing certificate's SHA-1 and SHA-256 must be registered with the Android app, then `app/google-services.json` downloaded again. Only the debug certificate of the current build machine is registered.
 
+## Web
+`backend/web` is the partner's site, served by Firebase Hosting at https://stayaccountable-4830c.web.app (`npx firebase deploy --only hosting`). It reads its settings from `/__/firebase/init.json`, records nothing, and saves a `pushTokens/web-...` entry so the alert worker can push to it. So far it signs in, links with a code, turns on notifications and suggests the home screen; partner screens wait for the mockup.
+
 ## Judging context
 `spec/eval/context-cases.tsv` holds labelled sentences. On a phone with a debug build:
 ```

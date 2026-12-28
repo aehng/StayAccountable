@@ -51,6 +51,7 @@ async function pushTo({ env, fetch: fetcher, db }, uid, { title, body }) {
           token: entry.data.token,
           notification: { title, body },
           android: { priority: 'HIGH', notification: { channel_id: 'partner' } },
+          webpush: { headers: { Urgency: 'high' } },
         },
       }),
     });
