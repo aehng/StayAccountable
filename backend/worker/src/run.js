@@ -14,6 +14,8 @@ const FIRST_RUN_LOOKBACK_MS = 10 * 60 * 1000;
 const EVENT_PAGE = 200;
 // Flagged words come in bursts; one push covers a burst.
 const DETECTION_COOLDOWN_MS = 5 * 60 * 1000;
+// An unanswered request is kept for good, so it is only looked at this often: every look costs reads.
+const REQUEST_CHECK_MS = 60 * 60 * 1000;
 // Reminders for an unanswered skip request: the same day, the next day, then 3 days after that.
 const REMIND_AFTER_MS = [4, 24, 96].map((hours) => hours * 60 * 60 * 1000);
 
@@ -154,7 +156,7 @@ async function announceEvents(context) {
       const device = await db.get(`users/${uid}/devices/${event.data.deviceId}`);
       if (!(await notifyPartners(context, uid, statusAlert(event.data, person, device?.name || 'a device')))) break;
       if (event.data.status === 'allow_requested' && event.data.request) {
-        await db.set(`reminders/${uid}_${event.data.request}`, { uid, request: event.data.request, askedAt: new Date(now), sent: 0 });
+        await db.set(`reminders/${uid}_${event.data.request}`, { uid, request: event.data.request, askedAt: new Date(now), checkAt: new Date(now), sent: 0 });
       }
     }
     // The untouched timestamp string keeps microseconds that a Date would drop.
@@ -188,7 +190,7 @@ async function announceDetection(context, uid, detection) {
  */
 async function followRequests(context) {
   const { db, now } = context;
-  const open = await db.list('reminders');
+  const open = await db.query({ collection: 'reminders', where: [['checkAt', 'LESS_THAN_OR_EQUAL', new Date(now)]], orderBy: 'checkAt', limit: 10 });
   const requestPath = (entry) => `users/${entry.data.uid}/allowed/${entry.data.request}`;
   const requests = await db.getAll(open.map(requestPath));
   for (const entry of open) {
@@ -202,9 +204,13 @@ async function followRequests(context) {
       await db.commit(writes);
     } else if (!asked || asked.approved === false || asked.withdrawnAt) {
       await db.commit([db.remove(entry.path)]);
-    } else if (sent < REMIND_AFTER_MS.length && now - askedAt >= REMIND_AFTER_MS[sent]) {
-      const person = nameOf(await db.get(`users/${uid}`));
-      if (await notifyPartners(context, uid, reminderAlert(asked, person))) await db.commit([db.merge(entry.path, { sent: sent + 1 })]);
+    } else {
+      const due = sent < REMIND_AFTER_MS.length && now - askedAt >= REMIND_AFTER_MS[sent];
+      if (due) {
+        const person = nameOf(await db.get(`users/${uid}`));
+        if (!(await notifyPartners(context, uid, reminderAlert(asked, person)))) continue;
+      }
+      await db.commit([db.merge(entry.path, { sent: due ? sent + 1 : sent, checkAt: new Date(now + REQUEST_CHECK_MS) })]);
     }
   }
 }

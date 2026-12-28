@@ -317,3 +317,17 @@ test('turning off your own monitoring is told once, and the quiet that follows i
   await sweep(now + 5 * H);
   assert.deepEqual(sent, ['xi-token: xi stopped monitoring their phone']);
 });
+
+test('an open request is looked at hourly, not every minute', async () => {
+  await pair('yu');
+  const start = Date.now();
+  await device('yu', start + 10 * H);
+  await ask('yu', start);
+  await db.set('users/yu/held/h1', { request: 'r1', word: 'cat' });
+  await sweep(start);
+  await db.set('users/yu/allowed/r1', { name: 'Shop', approved: true });
+  await sweep(start + 60e3);
+  assert.equal((await db.list('users/yu/held')).length, 1);
+  await sweep(start + H + 60e3);
+  assert.equal((await db.list('users/yu/held')).length, 0);
+});
