@@ -63,6 +63,12 @@ export class Firestore {
     return (result?.documents ?? []).map((raw) => this.document(raw));
   }
 
+  /** One page of a collection, and the token for the next ('' when that was the last). */
+  async page(path, pageSize, pageToken = '') {
+    const result = await this.call(`${this.name(path)}?pageSize=${pageSize}&pageToken=${encodeURIComponent(pageToken)}&mask.fieldPaths=__name__`);
+    return { documents: (result?.documents ?? []).map((raw) => this.document(raw)), next: result?.nextPageToken ?? '' };
+  }
+
   async getAll(paths) {
     if (!paths.length) return new Map();
     const result = await this.call(`${this.root}:batchGet`, 'POST', { documents: paths.map((p) => this.name(p)) });
@@ -98,6 +104,16 @@ export class Firestore {
       ...this.replace(path, data),
       updateMask: { fieldPaths: Object.keys(data) },
       currentDocument: updateTime ? { updateTime } : { exists: true },
+    };
+  }
+
+  /** Adds to number fields, creating the document if needed. */
+  add(path, amounts) {
+    return {
+      transform: {
+        document: this.name(path),
+        fieldTransforms: Object.entries(amounts).map(([fieldPath, amount]) => ({ fieldPath, increment: toValue(amount) })),
+      },
     };
   }
 

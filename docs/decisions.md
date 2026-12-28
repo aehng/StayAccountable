@@ -21,6 +21,7 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 | Context the phone judges harmless lowers a match one level | It is never hidden. The list's own level is kept on the record. |
 | Partners own the alert level and word weights | The monitored person can only suggest, so neither can be used to dodge. |
 | Setup offers "accountable to each other" (default) or "I only hold my partner accountable" | The second phone is not read. Switching to it after monitoring tells the partner. When mutual, one code links both ways. |
+| Records are deleted 14 days after the partners saw them, or after 90 days unseen; daily counts stay | Storage and privacy. Only the server's settings or a `plans/{uid}` entry can turn it off, so it cannot be used to hide anything. What a waiting request holds stays. Opening a person's page counts as seeing. |
 | App name and time are recorded whenever monitoring is on | Including skipped apps, so nothing is invisible. Kept apart from events, in `usage`. |
 | Extra words are hand-picked from the CC0 LDNOOBW V2 list | No credit required. The whole list would flood the partner with false alarms. |
 | Beta builds log screen text on the phone only, newest 20 MB, password fields skipped | Needed to tune matching. It never leaves the phone by itself, can be turned off under Account, and is erased on sign-out. |

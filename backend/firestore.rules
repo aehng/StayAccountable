@@ -31,6 +31,11 @@ service cloud.firestore {
           && request.resource.data.fineBy == request.auth.uid;
       }
 
+      // Daily counts left behind when detailed records are deleted. Written by the server only.
+      match /stats/{day} {
+        allow read: if isPartnerOf(uid);
+      }
+
       // Which app was in front and when. Added to, never changed.
       match /usage/{id} {
         allow read: if isUser(uid) || isPartnerOf(uid);
@@ -96,9 +101,12 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['removedAt'])
           && request.resource.data.removedAt == request.time;
         // Which flags push this partner: 1 all, 5 medium and high, 8 high, 11 none.
+        // And seenAt, when they last looked at the record, which starts its clock for deletion.
         allow update: if isUser(partnerUid)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['alertLevel'])
-          && request.resource.data.alertLevel in [1, 5, 8, 11];
+          && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['alertLevel'])
+              && request.resource.data.alertLevel in [1, 5, 8, 11])
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seenAt'])
+              && request.resource.data.seenAt == request.time));
         allow delete: if isUser(partnerUid);
       }
 

@@ -27,6 +27,8 @@ const fakeFetch = async (url, init) => {
   bodies.push(message.notification.body);
   return new Response('{}');
 };
+// Some work only runs on the quarter hour.
+const quarter = (t) => Math.ceil(t / 900e3) * 900e3;
 const sweep = (now = Date.now() + 60e3) => run(env, { fetch: fakeFetch, now });
 
 before(() => assert.ok(env.FIRESTORE_EMULATOR_HOST, 'run through `npm test` in backend/'));
@@ -88,7 +90,7 @@ test('a quiet spell is kept in the record with when it started', async () => {
   await device('mo', now - 5 * H);
   await sweep(now);
   await device('mo', now);
-  await sweep(now);
+  await sweep(quarter(now));
   const events = (await db.list('users/mo/events')).map((d) => d.data).sort((a, b) => a.status.localeCompare(b.status));
   assert.deepEqual(events.map((e) => [e.kind, e.status, e.from]),
     [['status', 'checking_in', now - 5 * H], ['status', 'no_check_in', now - 5 * H]]);
@@ -141,8 +143,8 @@ test('silence is pushed once, and the return once', async () => {
   await sweep(now);
   await sweep(now);
   await device('bo', now);
-  await sweep(now);
-  await sweep(now);
+  await sweep(quarter(now));
+  await sweep(quarter(now));
   assert.deepEqual(sent, ['bo-token: No check-in from bo', 'bo-token: bo is checking in again']);
 });
 
@@ -330,4 +332,72 @@ test('an open request is looked at hourly, not every minute', async () => {
   assert.equal((await db.list('users/yu/held')).length, 1);
   await sweep(start + H + 60e3);
   assert.equal((await db.list('users/yu/held')).length, 0);
+});
+
+const DAY = 24 * H;
+const ids = async (path) => (await db.list(path)).map((d) => d.id).sort();
+const flag = (uid, id, at, severity = 8) => event(uid, id, { kind: 'detection', word: 'cat', severity, app: 'Chrome' }, at);
+
+test('a phone that comes back is noticed on the quarter hour', async () => {
+  await pair('za');
+  const start = quarter(Date.now());
+  await device('za', start - 5 * H);
+  await sweep(start + 60e3);
+  await device('za', start + 2 * 60e3);
+  await sweep(start + 3 * 60e3);
+  assert.equal(sent.length, 1);
+  await sweep(start + 900e3);
+  assert.equal(sent.length, 2);
+});
+
+test('records go 14 days after the partner saw them, leaving counts', async () => {
+  await pair('ab');
+  const seen = quarter(Date.now());
+  await device('ab', seen + 100 * DAY);
+  await flag('ab', 'old-high', seen - 2 * H);
+  await flag('ab', 'old-low', seen - H, 2);
+  await event('ab', 'gap', { kind: 'status', status: 'force_stopped', from: seen - 3 * H, at: seen - 2 * H }, seen - 2 * H);
+  await db.set('users/ab/usage/u1', { app: 'Chrome', from: seen - 2 * H, to: seen - 2 * H + 600e3, createdAt: new Date(seen - H) });
+  await flag('ab', 'new', seen + H);
+  await db.set('users/ab/partners/ab-pat', { email: 'pat@example.com', seenAt: new Date(seen) });
+  await sweep(seen + 900e3);
+  await sweep(seen + 13 * DAY);
+  assert.equal((await ids('users/ab/events')).length, 4);
+  await sweep(seen + 15 * DAY);
+  assert.deepEqual(await ids('users/ab/events'), ['new']);
+  assert.deepEqual(await ids('users/ab/usage'), []);
+  const [day] = await db.list('users/ab/stats');
+  const { high, low, breaks, breakMinutes, appMinutes } = day.data;
+  assert.deepEqual({ high, low, breaks, breakMinutes, appMinutes }, { high: 1, low: 1, breaks: 1, breakMinutes: 60, appMinutes: 10 });
+  assert.ok(!JSON.stringify(day.data).includes('cat'));
+});
+
+test('unseen records go after 90 days, but not what a waiting request holds', async () => {
+  await pair('cd');
+  const now = quarter(Date.now());
+  await device('cd', now);
+  await flag('cd', 'ancient', now - 91 * DAY);
+  await flag('cd', 'recent', now - 89 * DAY);
+  await db.set('users/cd/allowed/wait', { name: 'Shop' });
+  await db.set('users/cd/allowed/no', { name: 'Notes', approved: false, decidedAt: new Date(now - 91 * DAY) });
+  await db.set('users/cd/held/waiting', { request: 'wait', severity: 8, createdAt: new Date(now - 91 * DAY) });
+  await db.set('users/cd/held/declined', { request: 'no', severity: 8, createdAt: new Date(now - 91 * DAY) });
+  await sweep(now);
+  assert.deepEqual(await ids('users/cd/events'), ['recent']);
+  assert.deepEqual(await ids('users/cd/held'), ['waiting']);
+});
+
+test('full history can be kept, for one person or for everyone', async () => {
+  const now = quarter(Date.now());
+  await pair('ef');
+  await device('ef', now);
+  await flag('ef', 'ancient', now - 200 * DAY);
+  await db.set('plans/ef', { keepHistory: true });
+  await sweep(now);
+  assert.deepEqual(await ids('users/ef/events'), ['ancient']);
+  await db.set('plans/ef', { keepHistory: false });
+  await run({ ...env, RETENTION_UNSEEN_DAYS: '0' }, { fetch: fakeFetch, now });
+  assert.deepEqual(await ids('users/ef/events'), ['ancient']);
+  await sweep(now);
+  assert.deepEqual(await ids('users/ef/events'), []);
 });

@@ -3,6 +3,7 @@ import {
 } from './alerts.js';
 import { Firestore } from './firestore.js';
 import { accessToken } from './google.js';
+import { expireRecords } from './retention.js';
 
 // The free plan allows 50 outgoing requests per run. Work left over waits for the next minute.
 const REQUEST_BUDGET = 45;
@@ -12,6 +13,8 @@ const ALERT_COST = 10;
 const SETTLE_MS = 5000;
 const FIRST_RUN_LOOKBACK_MS = 10 * 60 * 1000;
 const EVENT_PAGE = 200;
+// Work that can wait runs on the quarter hour, to save database reads.
+const quarterHour = (now) => Math.floor(now / 60000) % 15 === 0;
 // Flagged words come in bursts; one push covers a burst.
 const DETECTION_COOLDOWN_MS = 5 * 60 * 1000;
 // An unanswered request is kept for good, so it is only looked at this often: every look costs reads.
@@ -27,7 +30,7 @@ export async function run(env, { fetch: fetcher = (...args) => fetch(...args), n
 
   // One failing part must not stop the others.
   const failures = [];
-  for (const part of [announceRemovals, deleteAccounts, announceEvents, followRequests, announceSilence, announceReturns]) {
+  for (const part of [announceRemovals, deleteAccounts, announceEvents, followRequests, announceSilence, announceReturns, expireRecords]) {
     try {
       if (context.room()) await part(context);
     } catch (error) {
@@ -93,22 +96,23 @@ async function deleteAccounts(context) {
     await db.commit([db.merge(account.path, { deletionNotified: true })]);
   }
 
-  const under = (name) => db.list(`users/${uid}/${name}`, ['events', 'usage', 'held'].includes(name) ? EVENT_PAGE : 50);
-  const [words, suggestions, events, usage, held, allowed, devices, partners, watching, tokens] = [
-    await under('words'), await under('suggestions'), await under('events'), await under('usage'), await under('held'), await under('allowed'), await under('devices'), await under('partners'),
+  const under = (name) => db.list(`users/${uid}/${name}`, ['events', 'usage', 'held', 'stats'].includes(name) ? EVENT_PAGE : 50);
+  const [stats, words, suggestions, events, usage, held, allowed, devices, partners, watching, tokens] = [
+    await under('stats'), await under('words'), await under('suggestions'), await under('events'), await under('usage'), await under('held'), await under('allowed'), await under('devices'), await under('partners'),
     await under('watching'), await under('pushTokens'),
   ];
   const reminders = await db.query({ collection: 'reminders', where: [['uid', 'EQUAL', uid]] });
   const invites = await db.query({ collection: 'invites', where: [['ownerUid', 'EQUAL', uid]] });
   const paths = [
-    ...[words, suggestions, events, usage, held, allowed, devices, partners, watching, tokens, invites, reminders].flat().map((d) => d.path),
+    ...[stats, words, suggestions, events, usage, held, allowed, devices, partners, watching, tokens, invites, reminders].flat().map((d) => d.path),
     ...partners.map((p) => `users/${p.id}/watching/${uid}`),
     ...watching.map((w) => `users/${w.id}/partners/${uid}`),
     ...devices.map((d) => `quiet/${uid}_${d.id}`),
+    `retention/${uid}`, `plans/${uid}`,
   ];
   await db.commit(paths.map((path) => db.remove(path)));
   // More than one page of history: finish on a later run.
-  if ([events, usage, held].some((page) => page.length === EVENT_PAGE)) return;
+  if ([events, usage, held, stats].some((page) => page.length === EVENT_PAGE)) return;
 
   await deleteSignIn(context, uid);
   await db.commit([db.remove(account.path), db.remove(`pushes/${uid}`)]);
@@ -249,6 +253,7 @@ async function announceSilence(context) {
 
 async function announceReturns(context) {
   const { db, now } = context;
+  if (!quarterHour(now)) return;
   const reported = await db.list('quiet');
   const devicePath = (entry) => `users/${entry.data.uid}/devices/${entry.data.deviceId}`;
   const devices = await db.getAll(reported.map(devicePath));
@@ -262,7 +267,7 @@ async function announceReturns(context) {
       if (!(await notifyPartners(context, entry.data.uid, message))) continue;
     }
     const writes = [db.remove(entry.path)];
-    if (device) writes.push(breakEvent(db, entry.data.uid, 'checking_in', entry.data.deviceId, entry.data.lastSeen, now));
+    if (device) writes.push(breakEvent(db, entry.data.uid, 'checking_in', entry.data.deviceId, entry.data.lastSeen, device.data.lastSeen.getTime()));
     await db.commit(writes);
   }
 }

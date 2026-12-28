@@ -10,6 +10,9 @@ crons = ["* * * * *"]
 
 [vars]
 FIREBASE_PROJECT_ID = "stayaccountable-4830c"
+# Days a record is kept after the partners saw it, and if they never do. "0" turns one off.
+RETENTION_SEEN_DAYS = "14"
+RETENTION_UNSEEN_DAYS = "90"
 
 [observability]
 enabled = true

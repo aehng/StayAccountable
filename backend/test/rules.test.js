@@ -206,3 +206,15 @@ test('a partner can mark a flag as fine but change nothing else', async () => {
   await assertFails(updateDoc(flag('pat'), { fineAt: serverTimestamp(), fineBy: 'someone' }));
   await assertSucceeds(updateDoc(flag('pat'), { fineAt: serverTimestamp(), fineBy: 'pat' }));
 });
+
+test('partners mark when they looked and read the counts; plans are out of reach', async () => {
+  await linkPartner();
+  const link = (uid) => doc(db(uid), 'users/sam/partners/pat');
+  await assertFails(updateDoc(link('sam'), { seenAt: serverTimestamp() }));
+  await assertFails(updateDoc(link('pat'), { seenAt: Timestamp.fromMillis(0) }));
+  await assertSucceeds(updateDoc(link('pat'), { seenAt: serverTimestamp() }));
+  await assertSucceeds(getDoc(doc(db('pat'), 'users/sam/stats/2026-01-01')));
+  await assertFails(getDoc(doc(db('sam'), 'users/sam/stats/2026-01-01')));
+  await assertFails(setDoc(doc(db('sam'), 'users/sam/stats/2026-01-01'), { high: 0 }));
+  await assertFails(setDoc(doc(db('sam'), 'plans/sam'), { keepHistory: true }));
+});

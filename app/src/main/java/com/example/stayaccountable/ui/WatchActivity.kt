@@ -11,6 +11,7 @@ class WatchActivity : Screen() {
         super.onStart()
         val owner = intent.getStringExtra(UID) ?: return finish()
         val email = intent.getStringExtra(EMAIL).orEmpty()
+        Repo.markSeen(this, owner)
         val column = column()
         column.text(email, R.style.Title, 8)
         column.section(R.string.unread_apps)

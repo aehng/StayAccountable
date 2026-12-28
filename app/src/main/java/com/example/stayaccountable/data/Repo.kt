@@ -225,6 +225,15 @@ object Repo {
     fun markFine(owner: String, id: String) = userDoc(owner).collection("events").document(id)
         .update(mapOf("fineAt" to FieldValue.serverTimestamp(), "fineBy" to uid))
 
+    /** Notes that this partner looked, at most once a day. The record's 14 days start from it. */
+    fun markSeen(context: Context, owner: String) {
+        val prefs = context.getSharedPreferences("seen", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong(owner, 0) < 24 * 60 * 60 * 1000) return
+        userDoc(owner).collection("partners").document(uid.orEmpty()).update("seenAt", FieldValue.serverTimestamp())
+            .addOnSuccessListener { prefs.edit().putLong(owner, now).apply() }
+    }
+
     fun setAlertLevel(owner: String, level: Int) =
         userDoc(owner).collection("partners").document(uid.orEmpty()).update("alertLevel", level)
 

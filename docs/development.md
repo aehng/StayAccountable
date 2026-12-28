@@ -58,6 +58,7 @@ Each line is expected label, model label, score and milliseconds. Detection even
 On a detection, `severity` is after context; `listed` is the list's level when it was lowered. Partners may add `fineAt`, `fineBy`.
 `partners/{partnerUid}.alertLevel`: 1, 5, 8 or 11 (none), set by that partner. `returnCode`: an invite the partner made so the link goes both ways.
 `users/{uid}.phone`: optional, for partners to call or text. `status` events `help` (with `message`) and `watch_only`.
+`users/{uid}/stats/{day}`: `high`, `medium`, `low`, `breaks`, `breakMinutes`, `appMinutes`, in UTC days, written by the worker as it deletes records (`worker/src/retention.js`). `partners/{partnerUid}.seenAt` drives it. `plans/{uid}.keepHistory` (set in the Firebase console) keeps everything.
 `users/{uid}/usage`: `app`, `from`, `to`. A long stretch is written every 10 minutes.
 
 ## Events a timeline can read
