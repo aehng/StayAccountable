@@ -6,9 +6,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -27,6 +29,7 @@ import com.stayaccountable.engine.BrowserPages
 import com.stayaccountable.engine.Excerpt
 import com.stayaccountable.engine.Finance
 import com.stayaccountable.engine.Matcher
+import com.stayaccountable.engine.PictureRead
 import com.stayaccountable.engine.RepeatFilter
 import com.stayaccountable.engine.SensitiveApps
 import com.stayaccountable.engine.Sites
@@ -51,6 +54,7 @@ class MonitorService : AccessibilityService() {
     private val repeats = RepeatFilter()
     private val judge by lazy { Judge(applicationContext) }
     private val sessions = AppSessions()
+    private var picture: Picture? = null
 
     // The built-in skip list plus this person's requests, kept up to date for whoever is signed in.
     @Volatile private var skips = SkipList(emptyList())
@@ -79,6 +83,7 @@ class MonitorService : AccessibilityService() {
         matcher = Matcher(baseWords)
         thread = HandlerThread("monitor").apply { start() }
         worker = Handler(thread.looper)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) picture = Picture(this) { worker.post(it) }
         connected = true
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
         Health.report(this)
@@ -111,10 +116,34 @@ class MonitorService : AccessibilityService() {
         val seen = ArrayList<Seen>()
         val budget = intArrayOf(MAX_NODES)
         collect(root, emptyList(), seen, budget)
+        val millis = SystemClock.elapsedRealtime() - started
+        report(app, label, seen, MAX_NODES - budget[0], millis)
+        readPicture(app, label, seen)
+    }
+
+    /**
+     * A browser that keeps its page to itself is read from a picture, again every few seconds while it is
+     * in front, because scrolling such a page sends no events.
+     */
+    private fun readPicture(app: String, label: String, tree: List<Seen>) {
+        val reader = picture ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val sharesPage = tree.any { node -> node.path.any { "WebView" in it } }
+        if (!PictureRead.wanted(app, sharesPage) || !getSystemService(PowerManager::class.java).isInteractive) return
+        val started = SystemClock.elapsedRealtime()
+        reader.read { blocks ->
+            val seen = blocks.map { Seen(it, listOf("android.webkit.WebView"), false) }
+            report(app, label, seen, 0, SystemClock.elapsedRealtime() - started)
+        }
+        if (!scheduled) {
+            scheduled = true
+            worker.postDelayed(read, PICTURE_EVERY_MS)
+        }
+    }
+
+    private fun report(app: String, label: String, seen: List<Seen>, nodes: Int, millis: Long) {
         val screen = seen.joinToString("") { it.text + "\n" }
         val found = matcher.match(screen)
-        val nodes = MAX_NODES - budget[0]
-        val millis = SystemClock.elapsedRealtime() - started
         // Recorded for the partner only. Nothing is shown here: a prompt would tell the person what was caught.
         val judged = ArrayList<String>()
         for (word in found) {
@@ -244,7 +273,10 @@ class MonitorService : AccessibilityService() {
         NotificationManagerCompat.from(this).cancel(NOTIFICATION_STATUS)
         val context = applicationContext
         Handler(Looper.getMainLooper()).postDelayed({ Health.report(context) }, RECHECK_DELAY_MS)
-        worker.post { judge.close() }
+        worker.post {
+            judge.close()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) picture?.close()
+        }
         thread.quitSafely()
         return super.onUnbind(intent)
     }
@@ -260,6 +292,7 @@ class MonitorService : AccessibilityService() {
         private const val SYSTEM_UI = "com.android.systemui"
         private const val READ_DELAY_MS = 700L
         private const val MAX_NODES = 3000
+        private const val PICTURE_EVERY_MS = 4000L
         private const val RECHECK_DELAY_MS = 4000L
         private const val NOTIFICATION_STATUS = 2
     }

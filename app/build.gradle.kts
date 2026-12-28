@@ -73,6 +73,8 @@ tasks.named("preBuild") { dependsOn(fetchModel) }
 
 dependencies {
     implementation("com.google.mediapipe:tasks-text:0.10.35")
+    // On-phone text recognition, for browsers that do not share their page.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)

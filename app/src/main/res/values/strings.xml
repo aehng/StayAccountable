@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">StayAccountable</string>
-    <string name="accessibility_service_description">Lets StayAccountable record which apps you use and for how long, read the text on your screen and record words from your list, the app, the time and a few words around each one, which your partner can see. The rest of the screen text is never sent. Beta builds also keep a copy on this phone to improve matching. Your partner is told when this is turned off.</string>
+    <string name="accessibility_service_description">Lets StayAccountable record which apps you use and for how long, read the text on your screen and record words from your list, the app, the time and a few words around each one, which your partner can see. The rest of the screen text is never sent. Samsung Internet hides its pages from apps, so there a picture of the screen is read on this phone and thrown away at once. Beta builds also keep a copy on this phone to improve matching. Your partner is told when this is turned off.</string>
     <string name="channel_status">Monitoring status</string>
     <string name="channel_partner">Alerts about people you watch</string>
     <string name="status_title">StayAccountable is on</string>

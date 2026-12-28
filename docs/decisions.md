@@ -9,7 +9,7 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 | Alert after 3 hours of silence | Short enough to matter, long enough for a flat battery or a tunnel. |
 | Sleep and shutdown of a PC do not alert | Otherwise every night would. A killed or removed app never says goodbye, so it still alerts. |
 | A flagged word pushes the partner, without the word; a burst within 5 minutes is one push | The owner wants the partner told, and nothing shown on the monitored phone. |
-| The partner gets a few words around a match, never a screenshot | Enough to judge what happened. Screenshots could hold passwords, bank details or explicit images. |
+| The partner gets a few words around a match, never a screenshot | Enough to judge what happened. Screenshots could hold passwords, bank details or explicit images. Samsung Internet shares its pages with screen readers only, so there a picture is read on the phone (ML Kit), never saved or sent. |
 | The text embedder only labels a match | We do not yet know how accurate it is, so it must not be able to hide anything. |
 | A built-in list of password, banking and payment apps is not read; other apps need a partner's approval | Nothing in them can reach the partner or the tuning log. Matched by package name, so a name cannot earn a skip. Banking websites are covered below. |
 | No pause, and no switch for the beta text log | The owner asked that text logging only ever stops automatically, on skipped apps and sites. |
