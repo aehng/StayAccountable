@@ -1,0 +1,15 @@
+name = "stayaccountable-alerts"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Runs every minute on the Workers free plan.
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+FIREBASE_PROJECT_ID = "stayaccountable-4830c"
+
+[observability]
+enabled = true
+
+# Secret, set with `wrangler secret put` and never committed: FIREBASE_SERVICE_ACCOUNT

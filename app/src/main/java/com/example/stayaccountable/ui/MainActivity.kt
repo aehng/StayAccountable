@@ -54,6 +54,7 @@ class MainActivity : Screen() {
         super.onResume()
         if (Repo.uid == null) return
         Health.report(this)
+        Repo.registerPush(this)
         render()
     }
 

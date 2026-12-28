@@ -35,6 +35,18 @@
         <activity android:name=".ui.WatchActivity" />
         <activity android:name=".ui.AccountActivity" />
 
+        <!-- Partner alerts, sent by the worker in backend/worker. -->
+        <service
+            android:name=".PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_shield" />
+
         <service
             android:name=".monitor.MonitorService"
             android:exported="false"

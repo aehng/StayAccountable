@@ -31,9 +31,5 @@ const PASSWORD = 'emulator-only-pass';
       console.log('event', kind, status ?? `${word} in ${where}`);
     }
   }
-  // The admin view of queued emails (the emulator accepts "owner" as an admin token).
-  const mail = await (await fetch(`http://127.0.0.1:8080/v1/projects/${app.options.projectId}/databases/(default)/documents/mail`,
-    { headers: { Authorization: 'Bearer owner' } })).json();
-  for (const m of mail.documents ?? []) console.log('mail', m.fields.to.stringValue, '|', m.fields.message.mapValue.fields.subject.stringValue);
   process.exit(0);
 })().catch((e) => { console.error(e.message); process.exit(1); });

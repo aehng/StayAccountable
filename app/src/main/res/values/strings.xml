@@ -3,6 +3,7 @@
     <string name="accessibility_service_description">Lets StayAccountable read the text on your screen and record words from your list, the app they appeared in, and the time. Screen text is not stored or sent. Your partner is told when this is turned off.</string>
     <string name="channel_alerts">Flagged words</string>
     <string name="channel_status">Monitoring status</string>
+    <string name="channel_partner">Alerts about people you watch</string>
     <string name="detection_title">Flagged word recorded</string>
     <string name="detection_body">It was added to the record your partner can see.</string>
     <string name="status_title">StayAccountable is on</string>

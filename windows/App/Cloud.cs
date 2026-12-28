@@ -99,6 +99,7 @@ public class Cloud(FirebaseConfig config, Session? session = null)
 
     private static JsonObject Text(string value) => new() { ["stringValue"] = value };
     private static JsonObject Number(long value) => new() { ["integerValue"] = value.ToString() };
+    private static JsonObject Bool(bool value) => new() { ["booleanValue"] = value };
 
     /// <summary>A document write. <paramref name="serverTime"/> names a field the server stamps, which the rules require.</summary>
     private JsonObject Update(string path, Dictionary<string, JsonObject> fields, string? serverTime = null, bool mask = false, bool mustBeNew = false)
@@ -117,7 +118,8 @@ public class Cloud(FirebaseConfig config, Session? session = null)
         Send(HttpMethod.Post, $"{config.FirestoreUrl}/{Root}:commit", new JsonObject { ["writes"] = new JsonArray(write) });
 
     public Task Heartbeat(string deviceId, string deviceName, string state) => Commit(Update($"users/{Uid}/devices/{deviceId}",
-        new() { ["name"] = Text(deviceName), ["platform"] = Text("windows"), ["state"] = Text(state) }, serverTime: "lastSeen"));
+        new() { ["name"] = Text(deviceName), ["platform"] = Text("windows"), ["state"] = Text(state), ["silent"] = Bool(false) },
+        serverTime: "lastSeen"));
 
     public Task Write(Event e)
     {

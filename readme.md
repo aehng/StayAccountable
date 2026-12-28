@@ -1,6 +1,6 @@
 # StayAccountable
 
-StayAccountable is accountability software for two people. It reads the text on your screen, records when a word from a list appears, and shows that record to a partner you chose. If monitoring stops for any reason (paused, permission removed, signed out, app removed, phone gone quiet), the partner is told.
+StayAccountable is accountability software for two people. It reads the text on your screen, records when a word from a list appears, and shows that record to a partner you chose. If monitoring stops for any reason (paused, permission removed, signed out, app removed, phone gone quiet), the partner gets a notification on their phone.
 
 It does not stop you from uninstalling it. The point is that your partner finds out.
 
@@ -12,7 +12,7 @@ It does not stop you from uninstalling it. The point is that your partner finds 
 | `windows/` | Windows tray app (.NET 8) |
 | `engine/` | Matching engine used by Android |
 | `spec/` | Matching rules, shared test cases and the word list. Both engines must pass the same cases. |
-| `backend/` | Firestore security rules and Cloud Functions that send the alerts |
+| `backend/` | Firestore security rules, and the Cloudflare Worker that sends the alerts |
 | `docs/` | How to build, test and deploy, and the decisions made |
 
 ## What is recorded

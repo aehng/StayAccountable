@@ -1,0 +1,174 @@
+// Runs inside `firebase emulators:exec` with auth and firestore. Only Google's push and token
+// endpoints are faked; the database and accounts are the emulators.
+import { test, before, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, createVerify } from 'node:crypto';
+import { run } from '../src/run.js';
+import { Firestore } from '../src/firestore.js';
+import { accessToken } from '../src/google.js';
+
+const project = process.env.GCLOUD_PROJECT;
+const env = {
+  FIREBASE_PROJECT_ID: project,
+  FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST,
+  FIREBASE_AUTH_EMULATOR_HOST: process.env.FIREBASE_AUTH_EMULATOR_HOST,
+};
+const H = 3600e3;
+const db = new Firestore(env, fetch);
+
+let sent;
+let pushStatus;
+const fakeFetch = async (url, init) => {
+  if (!String(url).startsWith('https://fcm.googleapis.com/')) return fetch(url, init);
+  const { message } = JSON.parse(init.body);
+  if (pushStatus[message.token]) return new Response('{}', { status: pushStatus[message.token] });
+  sent.push(`${message.token}: ${message.notification.title}`);
+  return new Response('{}');
+};
+const sweep = (now = Date.now() + 60e3) => run(env, { fetch: fakeFetch, now });
+
+before(() => assert.ok(env.FIRESTORE_EMULATOR_HOST, 'run through `npm test` in backend/'));
+beforeEach(async () => {
+  sent = [];
+  pushStatus = {};
+  await fetch(`http://${env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${project}/databases/(default)/documents`, { method: 'DELETE' });
+});
+
+/** A monitored person with one linked partner who has a phone to push to. */
+async function pair(uid) {
+  await db.set(`users/${uid}`, { name: uid });
+  await db.set(`users/${uid}/partners/${uid}-pat`, { email: 'pat@example.com' });
+  await db.set(`users/${uid}-pat/pushTokens/p1`, { token: `${uid}-token` });
+}
+const device = (uid, lastSeen, state = 'ok') =>
+  db.set(`users/${uid}/devices/d1`, { name: 'Laptop', state, silent: false, lastSeen: new Date(lastSeen) });
+const event = (uid, id, fields, at = Date.now()) =>
+  db.set(`users/${uid}/events/${id}`, { deviceId: 'd1', createdAt: new Date(at), ...fields });
+
+test('a status event is pushed to the partner once', async () => {
+  await pair('ana');
+  await device('ana', Date.now());
+  await event('ana', 'e1', { kind: 'status', status: 'paused' });
+  await sweep();
+  await sweep();
+  assert.deepEqual(sent, ['ana-token: ana paused monitoring']);
+});
+
+test('a backlog larger than one run is delivered over later runs, none twice', async () => {
+  await pair('max');
+  await device('max', Date.now());
+  const start = Date.now() - 30e3;
+  for (let i = 0; i < 12; i++) await event('max', `e${i}`, { kind: 'status', status: 'paused' }, start + i);
+  await sweep();
+  assert.ok(sent.length > 0 && sent.length < 12, `first run sent ${sent.length}`);
+  for (let i = 0; i < 5; i++) await sweep();
+  assert.equal(sent.length, 12);
+});
+
+test('a push that fails for now is retried on the next run', async () => {
+  await pair('cy');
+  await device('cy', Date.now());
+  await event('cy', 'e1', { kind: 'status', status: 'signed_out' });
+  pushStatus['cy-token'] = 503;
+  await sweep();
+  pushStatus = {};
+  await sweep();
+  assert.deepEqual(sent, ['cy-token: cy signed out']);
+});
+
+test('a token that no longer exists is forgotten and does not block alerts', async () => {
+  await pair('di');
+  await device('di', Date.now());
+  await event('di', 'e1', { kind: 'status', status: 'paused' });
+  pushStatus['di-token'] = 404;
+  await sweep();
+  assert.equal(await db.get('users/di-pat/pushTokens/p1'), null);
+});
+
+test('silence is pushed once, and the return once', async () => {
+  await pair('bo');
+  const now = Date.now();
+  await device('bo', now - 5 * H);
+  await sweep(now);
+  await sweep(now);
+  await device('bo', now);
+  await sweep(now);
+  await sweep(now);
+  assert.deepEqual(sent, ['bo-token: No check-in from bo', 'bo-token: bo is checking in again']);
+});
+
+test('a device that was signed out or shut down on purpose stays quiet', async () => {
+  await pair('el');
+  await device('el', Date.now() - 5 * H, 'shut_down');
+  await sweep();
+  assert.deepEqual(sent, []);
+});
+
+test('a removed partner is told, then the link is gone', async () => {
+  await pair('fi');
+  await db.set('users/fi-pat/watching/fi', { email: 'fi@example.com' });
+  await db.set('users/fi/partners/fi-pat', { email: 'pat@example.com', removedAt: new Date() });
+  await sweep();
+  await sweep();
+  assert.deepEqual(sent, ["fi-token: You are no longer fi's partner"]);
+  assert.equal(await db.get('users/fi/partners/fi-pat'), null);
+  assert.equal(await db.get('users/fi-pat/watching/fi'), null);
+});
+
+test('a removed partner gets no further alerts', async () => {
+  await pair('gu');
+  await device('gu', Date.now());
+  await db.set('users/gu/partners/gu-pat', { email: 'pat@example.com', removedAt: new Date() });
+  await event('gu', 'e1', { kind: 'status', status: 'paused' });
+  await sweep();
+  assert.deepEqual(sent, ["gu-token: You are no longer gu's partner"]);
+});
+
+async function createAccount(email) {
+  const res = await fetch(`http://${env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=x`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'emulator-only-pass', returnSecureToken: true }) });
+  const { localId } = await res.json();
+  assert.ok(localId, 'the auth emulator created an account');
+  return localId;
+}
+
+test('deleting an account tells the partner and removes everything, including the sign-in', async () => {
+  const email = `gone-${Date.now()}@example.com`;
+  const uid = await createAccount(email);
+  await pair(uid);
+  await device(uid, Date.now());
+  for (let i = 0; i < 3; i++) await event(uid, `e${i}`, { kind: 'detection', word: 'cat' });
+  await db.set(`users/${uid}/pushTokens/d1`, { token: 'mine' });
+  await db.set(`users/other/partners/${uid}`, { email });
+  await db.set(`users/${uid}/watching/other`, { email: 'o@example.com' });
+  await db.set(`invites/CODE-${uid}`, { ownerUid: uid });
+  await db.set(`users/${uid}`, { name: 'hal', deleteRequested: new Date() });
+
+  for (let i = 0; i < 3; i++) await sweep();
+
+  assert.deepEqual(sent, [`${uid}-token: hal deleted their account`]);
+  for (const path of [`users/${uid}`, `users/${uid}/devices/d1`, `users/${uid}/events/e0`, `users/${uid}/pushTokens/d1`,
+    `users/${uid}/partners/${uid}-pat`, `users/other/partners/${uid}`, `invites/CODE-${uid}`]) {
+    assert.equal(await db.get(path), null, path);
+  }
+  const again = await createAccount(email);
+  assert.ok(again, 'the email can be used again, so the old sign-in was removed');
+});
+
+test('the service account signs a token request Google can verify', async () => {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const account = { client_email: 'worker@example.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  let assertion;
+  const token = await accessToken({ FIREBASE_SERVICE_ACCOUNT: JSON.stringify(account) }, async (url, init) => {
+    assert.equal(url, 'https://oauth2.googleapis.com/token');
+    assertion = new URLSearchParams(init.body).get('assertion');
+    return new Response(JSON.stringify({ access_token: 'abc', expires_in: 3600 }));
+  });
+  assert.equal(token, 'abc');
+  const [head, claims, signature] = assertion.split('.');
+  assert.ok(createVerify('RSA-SHA256').update(`${head}.${claims}`).verify(publicKey, signature, 'base64url'));
+  const body = JSON.parse(Buffer.from(claims, 'base64url'));
+  assert.equal(body.iss, 'worker@example.com');
+  assert.match(body.scope, /firebase\.messaging/);
+  assert.match(body.scope, /datastore/);
+});

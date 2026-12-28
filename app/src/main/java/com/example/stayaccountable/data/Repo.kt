@@ -12,8 +12,8 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.ktx.firestore
-import com.google.firebase.functions.ktx.functions
 import com.google.firebase.ktx.Firebase
+import com.google.firebase.messaging.ktx.messaging
 import java.security.SecureRandom
 import java.util.UUID
 
@@ -52,8 +52,29 @@ object Repo {
 
     fun heartbeat(context: Context, state: String) {
         me()?.collection("devices")?.document(deviceId(context))?.set(
-            mapOf("name" to deviceName(), "platform" to "android", "state" to state, "lastSeen" to FieldValue.serverTimestamp()),
+            mapOf(
+                "name" to deviceName(),
+                "platform" to "android",
+                "state" to state,
+                "silent" to false,
+                "lastSeen" to FieldValue.serverTimestamp(),
+            ),
         )
+    }
+
+    // Where partner alerts are sent. One entry per signed-in phone.
+
+    fun registerPush(context: Context) {
+        Firebase.messaging.token.addOnSuccessListener { savePushToken(context, it) }
+    }
+
+    fun savePushToken(context: Context, token: String) {
+        me()?.collection("pushTokens")?.document(deviceId(context))
+            ?.set(mapOf("token" to token, "updatedAt" to FieldValue.serverTimestamp()))
+    }
+
+    fun forgetPush(context: Context) {
+        me()?.collection("pushTokens")?.document(deviceId(context))?.delete()
     }
 
     fun recordDetection(context: Context, word: String, severity: Int, app: String) =
@@ -133,10 +154,14 @@ object Repo {
 
     private fun watchPeople(collection: String, onChange: (List<Person>) -> Unit): ListenerRegistration? =
         me()?.collection(collection)?.addSnapshotListener { snapshot, _ ->
-            snapshot?.let { s -> onChange(s.documents.map { Person(it.id, it.getString("email").orEmpty()) }) }
+            snapshot?.let { s ->
+                onChange(s.documents.filterNot { it.contains("removedAt") }.map { Person(it.id, it.getString("email").orEmpty()) })
+            }
         }
 
-    fun removePartner(partner: String): Task<Void>? = me()?.collection("partners")?.document(partner)?.delete()
+    // Only marked here. The alert worker tells them and then deletes the link.
+    fun removePartner(partner: String): Task<Void>? =
+        me()?.collection("partners")?.document(partner)?.update("removedAt", FieldValue.serverTimestamp())
 
     fun stopWatching(owner: String): Task<Void>? {
         val mine = uid ?: return null
@@ -146,10 +171,13 @@ object Repo {
         )
     }
 
-    fun deleteAccount(): Task<Void> = Firebase.functions.getHttpsCallable("deleteAccount").call().continueWith {
-        it.result
-        Firebase.auth.signOut()
-        null
+    /**
+     * Asks the alert worker to tell the partners and erase the account. A transaction, so that it
+     * fails when offline instead of queueing and erasing the account at some later time.
+     */
+    fun requestAccountDeletion(): Task<Void> {
+        val account = checkNotNull(me())
+        return db.runTransaction { it.update(account, "deleteRequested", FieldValue.serverTimestamp()); null }
     }
 
     // Letters and digits that are hard to confuse when read aloud or typed.

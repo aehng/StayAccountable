@@ -24,7 +24,7 @@ class AccountActivity : Screen() {
         }
         column.button(R.string.delete_account, Kind.QUIET, 32) {
             confirm(getString(R.string.delete_warning), R.string.delete_account) {
-                Repo.deleteAccount().addOnSuccessListener { toSignIn() }.addOnFailureListener(::failed)
+                Repo.requestAccountDeletion().addOnSuccessListener { leave() }.addOnFailureListener(::failed)
             }
         }
     }
@@ -33,19 +33,25 @@ class AccountActivity : Screen() {
     // (offline), the check-ins stop and the server reports the silence instead.
     private fun signOut() {
         Health.report(this, MonitorState.SIGNED_OUT)
+        Repo.forgetPush(this)
         val sent = Firebase.firestore.waitForPendingWrites()
         Thread {
             val delivered = runCatching { Tasks.await(sent, 5, TimeUnit.SECONDS) }.isSuccess
             runOnUiThread {
                 if (delivered) {
-                    getSharedPreferences("monitor", MODE_PRIVATE).edit().clear().apply()
-                    Firebase.auth.signOut()
-                    toSignIn()
+                    leave()
                 } else {
+                    Repo.registerPush(this)
                     toast(getString(R.string.failed, "no connection, so your partner cannot be told yet"))
                 }
             }
         }.start()
+    }
+
+    private fun leave() {
+        getSharedPreferences("monitor", MODE_PRIVATE).edit().clear().apply()
+        Firebase.auth.signOut()
+        toSignIn()
     }
 
     private fun toSignIn() {

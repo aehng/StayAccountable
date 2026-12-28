@@ -3,12 +3,15 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function isUser(uid) { return signedIn() && request.auth.uid == uid; }
+    function partnerLink(uid) { return /databases/$(database)/documents/users/$(uid)/partners/$(request.auth.uid); }
+    // A removed partner loses access at once, while the link waits for the worker to announce it.
     function isPartnerOf(uid) {
-      return signedIn() && exists(/databases/$(database)/documents/users/$(uid)/partners/$(request.auth.uid));
+      return signedIn() && exists(partnerLink(uid)) && !('removedAt' in get(partnerLink(uid)).data);
     }
 
     match /users/{uid} {
       allow read: if isUser(uid) || isPartnerOf(uid);
+      // Writing deleteRequested asks the worker to tell the partner and erase the account.
       allow create, update: if isUser(uid);
 
       // The monitored person can add to their record but never change or erase it.
@@ -21,13 +24,20 @@ service cloud.firestore {
 
       match /devices/{deviceId} {
         allow read: if isUser(uid) || isPartnerOf(uid);
-        allow create, update: if isUser(uid) && request.resource.data.lastSeen == request.time;
+        // silent is the worker's mark that it has handled this device going quiet; a check-in clears it.
+        allow create, update: if isUser(uid)
+          && request.resource.data.lastSeen == request.time
+          && request.resource.data.silent == false;
       }
 
       match /partners/{partnerUid} {
         allow read: if isUser(uid) || isUser(partnerUid);
         allow create: if isUser(partnerUid) && partnerUid != uid && inviteFrom(uid, request.resource.data.code);
-        allow delete: if isUser(uid) || isUser(partnerUid);
+        // The monitored person can only mark a link removed, so the partner is always told.
+        allow update: if isUser(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['removedAt'])
+          && request.resource.data.removedAt == request.time;
+        allow delete: if isUser(partnerUid);
       }
 
       function inviteFrom(owner, code) {
@@ -39,6 +49,11 @@ service cloud.firestore {
 
       // Pointers to the people this user is a partner for. Access itself comes from their partners list.
       match /watching/{ownerUid} {
+        allow read, write: if isUser(uid);
+      }
+
+      // Where to send this user's push notifications.
+      match /pushTokens/{deviceId} {
         allow read, write: if isUser(uid);
       }
     }

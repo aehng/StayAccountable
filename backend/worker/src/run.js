@@ -1,0 +1,196 @@
+import {
+  SILENCE_MS, deletedAlert, isExpectedQuiet, removedAlert, returnedAlert, silentAlert, statusAlert,
+} from './alerts.js';
+import { Firestore } from './firestore.js';
+import { accessToken } from './google.js';
+
+// The free plan allows 50 outgoing requests per run. Work left over waits for the next minute.
+const REQUEST_BUDGET = 45;
+// What one more alert can cost: names, partners, their tokens and the pushes.
+const ALERT_COST = 10;
+// Events are read a few seconds late so that one still being committed is not skipped.
+const SETTLE_MS = 5000;
+const FIRST_RUN_LOOKBACK_MS = 10 * 60 * 1000;
+const EVENT_PAGE = 200;
+
+/** One pass over everything a partner might need to hear about. */
+export async function run(env, { fetch: fetcher = (...args) => fetch(...args), now = Date.now() } = {}) {
+  let used = 0;
+  const counted = (...args) => { used += 1; return fetcher(...args); };
+  const context = { env, fetch: counted, now, db: new Firestore(env, counted), room: () => REQUEST_BUDGET - used >= ALERT_COST };
+
+  // One failing part must not stop the others.
+  const failures = [];
+  for (const part of [announceRemovals, deleteAccounts, announceEvents, announceSilence, announceReturns]) {
+    try {
+      if (context.room()) await part(context);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, failures.map((e) => e.message).join('; '));
+}
+
+const nameOf = (data) => data?.name || data?.email || 'your partner';
+
+/** Sends to every phone of one user. False means a temporary failure worth retrying. */
+async function pushTo({ env, fetch: fetcher, db }, uid, { title, body }) {
+  let delivered = true;
+  for (const entry of await db.list(`users/${uid}/pushTokens`)) {
+    const response = await fetcher(`https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${await accessToken(env, fetcher)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: {
+          token: entry.data.token,
+          notification: { title, body },
+          android: { priority: 'HIGH', notification: { channel_id: 'partner' } },
+        },
+      }),
+    });
+    if (response.status === 404) await db.commit([db.remove(entry.path)]);
+    else if (response.status === 429 || response.status >= 500) delivered = false;
+    else if (!response.ok) console.warn(`Push refused: ${response.status}`);
+  }
+  return delivered;
+}
+
+async function notifyPartners(context, owner, message) {
+  let delivered = true;
+  for (const partner of await context.db.list(`users/${owner}/partners`)) {
+    if (partner.data.removedAt) continue;
+    if (!(await pushTo(context, partner.id, message))) delivered = false;
+  }
+  return delivered;
+}
+
+async function announceRemovals(context) {
+  const { db } = context;
+  for (const link of await db.having('partners', 'removedAt', { group: true, limit: 3 })) {
+    if (!context.room()) return;
+    const [, owner, , partner] = link.parts;
+    if (await pushTo(context, partner, removedAlert(nameOf(await db.get(`users/${owner}`))))) {
+      await db.commit([db.remove(link.path), db.remove(`users/${partner}/watching/${owner}`)]);
+    }
+  }
+}
+
+/** Accounts are erased here because clients cannot delete events, and the partner must hear first. */
+async function deleteAccounts(context) {
+  const { db } = context;
+  const [account] = await db.having('users', 'deleteRequested', { limit: 1 });
+  if (!account) return;
+  const uid = account.id;
+  if (!account.data.deletionNotified) {
+    if (!(await notifyPartners(context, uid, deletedAlert(nameOf(account.data))))) return;
+    await db.commit([db.merge(account.path, { deletionNotified: true })]);
+  }
+
+  const under = (name) => db.list(`users/${uid}/${name}`, name === 'events' ? EVENT_PAGE : 50);
+  const [events, devices, partners, watching, tokens] = [
+    await under('events'), await under('devices'), await under('partners'), await under('watching'), await under('pushTokens'),
+  ];
+  const invites = await db.query({ collection: 'invites', where: [['ownerUid', 'EQUAL', uid]] });
+  const paths = [
+    ...[events, devices, partners, watching, tokens, invites].flat().map((d) => d.path),
+    ...partners.map((p) => `users/${p.id}/watching/${uid}`),
+    ...watching.map((w) => `users/${w.id}/partners/${uid}`),
+    ...devices.map((d) => `quiet/${uid}_${d.id}`),
+  ];
+  await db.commit(paths.map((path) => db.remove(path)));
+  // More events than one page: finish on a later run.
+  if (events.length === EVENT_PAGE) return;
+
+  await deleteSignIn(context, uid);
+  await db.commit([db.remove(account.path)]);
+}
+
+async function deleteSignIn({ env, fetch: fetcher }, uid) {
+  const emulator = env.FIREBASE_AUTH_EMULATOR_HOST;
+  const host = emulator ? `http://${emulator}/identitytoolkit.googleapis.com` : 'https://identitytoolkit.googleapis.com';
+  const response = await fetcher(`${host}/v1/projects/${env.FIREBASE_PROJECT_ID}/accounts:delete`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${emulator ? 'owner' : await accessToken(env, fetcher)}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ localId: uid }),
+  });
+  if (!response.ok && !(await response.text()).includes('USER_NOT_FOUND')) {
+    throw new Error(`Could not delete a sign-in: ${response.status}`);
+  }
+}
+
+async function announceEvents(context) {
+  const { db, now } = context;
+  const saved = await db.get('system/alerts');
+  let cursor = saved ?? { createdAt: new Date(now - FIRST_RUN_LOOKBACK_MS).toISOString(), name: '' };
+  let moved = !saved;
+
+  const values = [{ timestampValue: cursor.createdAt }];
+  if (cursor.name) values.push({ referenceValue: cursor.name });
+  const events = await db.query({
+    collection: 'events',
+    group: true,
+    where: [['kind', 'EQUAL', 'status'], ['createdAt', 'LESS_THAN_OR_EQUAL', new Date(now - SETTLE_MS)]],
+    orderBy: 'createdAt',
+    startAt: { values, before: false },
+    limit: 10,
+  });
+
+  for (const event of events) {
+    if (!context.room()) break;
+    const uid = event.parts[1];
+    if (statusAlert(event.data, '', '')) {
+      const person = nameOf(await db.get(`users/${uid}`));
+      const device = await db.get(`users/${uid}/devices/${event.data.deviceId}`);
+      if (!(await notifyPartners(context, uid, statusAlert(event.data, person, device?.name || 'a device')))) break;
+    }
+    // The untouched timestamp string keeps microseconds that a Date would drop.
+    cursor = { createdAt: event.raw.fields.createdAt.timestampValue, name: event.raw.name };
+    moved = true;
+  }
+  if (moved) await db.set('system/alerts', cursor);
+}
+
+async function announceSilence(context) {
+  const { db, now } = context;
+  const quiet = await db.query({
+    collection: 'devices',
+    group: true,
+    where: [['silent', 'EQUAL', false], ['lastSeen', 'LESS_THAN', new Date(now - SILENCE_MS)]],
+    orderBy: 'lastSeen',
+    limit: 3,
+  });
+  for (const device of quiet) {
+    if (!context.room()) return;
+    const uid = device.parts[1];
+    // Marked only if no check-in has arrived in the meantime.
+    const writes = [db.merge(device.path, { silent: true }, device.raw.updateTime)];
+    if (!isExpectedQuiet(device.data.state)) {
+      const person = nameOf(await db.get(`users/${uid}`));
+      const message = silentAlert(person, device.data.name || 'A device', device.data.lastSeen);
+      if (!(await notifyPartners(context, uid, message))) continue;
+      writes.push(db.replace(`quiet/${uid}_${device.id}`, { uid, deviceId: device.id, lastSeen: device.data.lastSeen }));
+    }
+    await db.commit(writes);
+  }
+}
+
+async function announceReturns(context) {
+  const { db } = context;
+  const reported = await db.list('quiet');
+  const devicePath = (entry) => `users/${entry.data.uid}/devices/${entry.data.deviceId}`;
+  const devices = await db.getAll(reported.map(devicePath));
+  for (const entry of reported) {
+    if (!context.room()) return;
+    const device = devices.get(devicePath(entry));
+    if (device && !(device.data.lastSeen > entry.data.lastSeen)) continue;
+    if (device) {
+      const person = nameOf(await db.get(`users/${entry.data.uid}`));
+      const message = returnedAlert(person, device.data.name || 'A device');
+      if (!(await notifyPartners(context, entry.data.uid, message))) continue;
+    }
+    await db.commit([db.remove(entry.path)]);
+  }
+}

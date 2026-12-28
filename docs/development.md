@@ -10,7 +10,7 @@
 ```
 ./gradlew :engine:test
 dotnet test windows/Engine.Tests
-cd backend && npm install && (cd functions && npm install) && npm test
+cd backend && npm install && npm test          # rules and alert worker, against the emulators
 dotnet test windows/App.Tests    # the two cloud tests run only while the emulators are up
 ```
 
@@ -18,18 +18,43 @@ dotnet test windows/App.Tests    # the two cloud tests run only while the emulat
 ```
 cd backend && npm run emulators
 ./gradlew :app:assembleDebug -PfirebaseEmulator=true
-adb reverse tcp:9099 tcp:9099 && adb reverse tcp:8080 tcp:8080 && adb reverse tcp:5001 tcp:5001
+adb reverse tcp:9099 tcp:9099 && adb reverse tcp:8080 tcp:8080
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 dotnet run --project windows/App -- --emulator
 ```
 `backend/test/partner.js` acts as the second person: `node test/partner.js <invite code>`, then `node test/partner.js show`.
 
+To run the alert worker against the same emulators (push itself needs a real service account):
+```
+cd backend/worker && npm install
+npx wrangler dev --test-scheduled --var FIRESTORE_EMULATOR_HOST:127.0.0.1:8080 --var FIREBASE_AUTH_EMULATOR_HOST:127.0.0.1:9099
+curl http://127.0.0.1:8787/__scheduled      # one pass
+```
+
 `adb shell uiautomator dump` briefly detaches accessibility services, so avoid it while testing detection.
 
 ## Deploy (not done yet)
-1. In the Firebase console, move the project to the Blaze (pay as you go) plan. Scheduled functions need it.
-2. `cd backend && npx firebase login`
-3. `npx firebase deploy --only firestore,functions --project stayaccountable-4830c`
-4. Install the "Trigger Email from Firestore" extension, collection `mail`, with an SMTP account to send from.
 
-Step 3 replaces the project's current security rules. Records made by the old app (`users/{uid}/logs`) are not read by the new one.
+Everything here fits the free plans: Firebase Spark for sign-in, data and push delivery, and a Cloudflare Worker that checks every minute and sends the alerts.
+
+1. Create a free account at https://dash.cloudflare.com/sign-up.
+2. In the Firebase console, open Project settings, then Service accounts, and choose "Generate new private key". This file can read and change everything in the project: keep it out of the repository and delete it after step 4.
+3. Deploy the database rules and indexes (this replaces the current rules):
+   ```
+   cd backend
+   npx firebase login
+   npx firebase deploy --only firestore --project stayaccountable-4830c
+   ```
+4. Give the worker the key and deploy it (PowerShell, from `backend/worker`):
+   ```
+   npm install
+   npx wrangler login
+   Get-Content -Raw C:\path\to\key.json | npx wrangler secret put FIREBASE_SERVICE_ACCOUNT
+   npx wrangler deploy
+   ```
+
+`npx wrangler tail` shows what each run does. Records made by the old app (`users/{uid}/logs`) are not read by the new one.
+
+### Free plan limits to know
+- One run may make 50 outgoing requests, so a large backlog is sent over several minutes.
+- A run gets 10 ms of CPU time (waiting does not count). This has only been run locally; check `wrangler tail` after deploying.
