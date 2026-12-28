@@ -74,8 +74,6 @@ internal class Tray : ApplicationContext
             new ToolStripMenuItem("Quit…", null, async (_, _) => await Quit()),
         });
         icon = new NotifyIcon { Icon = SystemIcons.Shield, ContextMenuStrip = menu, Visible = true };
-        monitor.Detected += _ => menu.BeginInvoke(() => icon.ShowBalloonTip(
-            4000, "Flagged word recorded", "It was added to the record your partner can see.", ToolTipIcon.Info));
         SystemEvents.PowerModeChanged += OnPower;
         SystemEvents.SessionEnding += OnSessionEnding;
         _ = menu.Handle; // needed for BeginInvoke before the menu is first opened

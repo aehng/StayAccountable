@@ -17,7 +17,7 @@ It does not stop you from uninstalling it. The point is that your partner finds 
 
 ## What is recorded
 
-For each match: the word, its severity, the app and the time. Screen text is never stored or sent. The partner sees severity, app and time, and taps to show the word.
+For each match: the word, its severity, the app and the time. Screen text is never sent. In beta (debug) builds the phone also keeps a tuning log of screen text in the app's private storage; see `docs/development.md`. The partner sees severity, app and time, and taps to show the word.
 
 ## Getting started
 

@@ -17,12 +17,14 @@ const H = 3600e3;
 const db = new Firestore(env, fetch);
 
 let sent;
+let bodies;
 let pushStatus;
 const fakeFetch = async (url, init) => {
   if (!String(url).startsWith('https://fcm.googleapis.com/')) return fetch(url, init);
   const { message } = JSON.parse(init.body);
   if (pushStatus[message.token]) return new Response('{}', { status: pushStatus[message.token] });
   sent.push(`${message.token}: ${message.notification.title}`);
+  bodies.push(message.notification.body);
   return new Response('{}');
 };
 const sweep = (now = Date.now() + 60e3) => run(env, { fetch: fakeFetch, now });
@@ -30,6 +32,7 @@ const sweep = (now = Date.now() + 60e3) => run(env, { fetch: fakeFetch, now });
 before(() => assert.ok(env.FIRESTORE_EMULATOR_HOST, 'run through `npm test` in backend/'));
 beforeEach(async () => {
   sent = [];
+  bodies = [];
   pushStatus = {};
   await fetch(`http://${env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${project}/databases/(default)/documents`, { method: 'DELETE' });
 });
@@ -44,6 +47,52 @@ const device = (uid, lastSeen, state = 'ok') =>
   db.set(`users/${uid}/devices/d1`, { name: 'Laptop', state, silent: false, lastSeen: new Date(lastSeen) });
 const event = (uid, id, fields, at = Date.now()) =>
   db.set(`users/${uid}/events/${id}`, { deviceId: 'd1', createdAt: new Date(at), ...fields });
+
+test('a flagged word is pushed to the partner without the word, and never to the monitored phone', async () => {
+  await pair('jo');
+  await device('jo', Date.now());
+  await db.set('users/jo/pushTokens/d1', { token: 'jo-own-phone' });
+  await event('jo', 'e1', { kind: 'detection', word: 'zebra', severity: 9, app: 'Chrome' });
+  await sweep();
+  assert.deepEqual(sent, ['jo-token: jo: flagged word recorded']);
+  assert.ok(bodies[0].includes('Chrome') && bodies[0].includes('High'));
+  assert.ok(!bodies[0].includes('zebra'));
+});
+
+test('a burst of flagged words is one push, and a later one is another', async () => {
+  await pair('ki');
+  await device('ki', Date.now());
+  const start = Date.now() - 30e3;
+  for (let i = 0; i < 4; i++) await event('ki', `e${i}`, { kind: 'detection', severity: 5, app: 'Chrome' }, start + i);
+  await sweep();
+  assert.equal(sent.length, 1);
+  await event('ki', 'e9', { kind: 'detection', severity: 5, app: 'Chrome' });
+  await sweep(Date.now() + 6 * 60e3);
+  assert.equal(sent.length, 2);
+});
+
+test('breaks that the phone reports afterwards are pushed, except a phone that was off', async () => {
+  await pair('lu');
+  await device('lu', Date.now());
+  const from = Date.now() - 45 * 60e3;
+  await event('lu', 'e1', { kind: 'status', status: 'force_stopped', from, at: Date.now() }, Date.now() - 20e3);
+  await event('lu', 'e2', { kind: 'status', status: 'phone_off', from, at: Date.now() }, Date.now() - 10e3);
+  await sweep();
+  assert.deepEqual(sent, ['lu-token: lu force-stopped the app']);
+  assert.match(bodies[0], /45 minutes/);
+});
+
+test('a quiet spell is kept in the record with when it started', async () => {
+  await pair('mo');
+  const now = Date.now();
+  await device('mo', now - 5 * H);
+  await sweep(now);
+  await device('mo', now);
+  await sweep(now);
+  const events = (await db.list('users/mo/events')).map((d) => d.data).sort((a, b) => a.status.localeCompare(b.status));
+  assert.deepEqual(events.map((e) => [e.kind, e.status, e.from]),
+    [['status', 'checking_in', now - 5 * H], ['status', 'no_check_in', now - 5 * H]]);
+});
 
 test('a status event is pushed to the partner once', async () => {
   await pair('ana');

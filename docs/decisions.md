@@ -8,7 +8,9 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 | Push notifications, no email | The owner's choice. The partner needs the Android app signed in to be alerted. |
 | Alert after 3 hours of silence | Short enough to matter, long enough for a flat battery or a tunnel. |
 | Sleep and shutdown of a PC do not alert | Otherwise every night would. A killed or removed app never says goodbye, so it still alerts. |
-| Detections do not send a push | Too noisy. They show in the partner view. A daily summary or an optional push is a likely next step. |
+| A flagged word pushes the partner, without the word; a burst within 5 minutes is one push | The owner wants the partner told, and nothing shown on the monitored phone. |
+| Beta builds log screen text on the phone only, newest 20 MB, password fields skipped | Needed to tune matching. It never leaves the phone by itself, can be turned off under Account, and is erased on sign-out. |
+| Breaks are recorded with start and end | So a timeline can show them. Force stop, reinstall and interruption are only known once the app runs again; the worker covers the silence meanwhile. |
 | Word hidden until tapped | Reading the record should not repeat the exposure. |
 | Nobody can edit or delete events | The person being monitored must not be able to tidy the record. Account deletion and partner removal go through the worker, which tells the partner first. |
 | Text only, no images | Smaller and more private. |

@@ -1,5 +1,5 @@
 import {
-  SILENCE_MS, deletedAlert, isExpectedQuiet, removedAlert, returnedAlert, silentAlert, statusAlert,
+  SILENCE_MS, deletedAlert, detectionAlert, isExpectedQuiet, removedAlert, returnedAlert, silentAlert, statusAlert,
 } from './alerts.js';
 import { Firestore } from './firestore.js';
 import { accessToken } from './google.js';
@@ -12,6 +12,8 @@ const ALERT_COST = 10;
 const SETTLE_MS = 5000;
 const FIRST_RUN_LOOKBACK_MS = 10 * 60 * 1000;
 const EVENT_PAGE = 200;
+// Flagged words come in bursts; one push covers a burst.
+const DETECTION_COOLDOWN_MS = 5 * 60 * 1000;
 
 /** One pass over everything a partner might need to hear about. */
 export async function run(env, { fetch: fetcher = (...args) => fetch(...args), now = Date.now() } = {}) {
@@ -102,7 +104,7 @@ async function deleteAccounts(context) {
   if (events.length === EVENT_PAGE) return;
 
   await deleteSignIn(context, uid);
-  await db.commit([db.remove(account.path)]);
+  await db.commit([db.remove(account.path), db.remove(`pushes/${uid}`)]);
 }
 
 async function deleteSignIn({ env, fetch: fetcher }, uid) {
@@ -132,7 +134,7 @@ async function announceEvents(context) {
   const events = await db.query({
     collection: 'events',
     group: true,
-    where: [['kind', 'EQUAL', 'status'], ['createdAt', 'LESS_THAN_OR_EQUAL', new Date(now - SETTLE_MS)]],
+    where: [['kind', 'IN', ['status', 'detection']], ['createdAt', 'LESS_THAN_OR_EQUAL', new Date(now - SETTLE_MS)]],
     orderBy: 'createdAt',
     startAt: { values, before: false },
     limit: 10,
@@ -141,7 +143,9 @@ async function announceEvents(context) {
   for (const event of events) {
     if (!context.room()) break;
     const uid = event.parts[1];
-    if (statusAlert(event.data, '', '')) {
+    if (event.data.kind === 'detection') {
+      if (!(await announceDetection(context, uid, event.data))) break;
+    } else if (statusAlert(event.data, '', '')) {
       const person = nameOf(await db.get(`users/${uid}`));
       const device = await db.get(`users/${uid}/devices/${event.data.deviceId}`);
       if (!(await notifyPartners(context, uid, statusAlert(event.data, person, device?.name || 'a device')))) break;
@@ -151,6 +155,23 @@ async function announceEvents(context) {
     moved = true;
   }
   if (moved) await db.set('system/alerts', cursor);
+}
+
+/** False means try this event again later. */
+async function announceDetection(context, uid, detection) {
+  const { db, now } = context;
+  const last = await db.get(`pushes/${uid}`);
+  if (last && now - last.detectionAt < DETECTION_COOLDOWN_MS) return true;
+  const person = nameOf(await db.get(`users/${uid}`));
+  if (!(await notifyPartners(context, uid, detectionAlert(detection, person)))) return false;
+  await db.set(`pushes/${uid}`, { detectionAt: new Date(now) });
+  return true;
+}
+
+/** An entry in the person's record for a spell the server saw, so it can be shown as a break. */
+function breakEvent(db, uid, status, deviceId, since, now) {
+  return db.replace(`users/${uid}/events/${status}-${deviceId}-${since.getTime()}`,
+    { kind: 'status', status, deviceId, from: since.getTime(), at: now, createdAt: new Date(now) });
 }
 
 async function announceSilence(context) {
@@ -172,13 +193,14 @@ async function announceSilence(context) {
       const message = silentAlert(person, device.data.name || 'A device', device.data.lastSeen);
       if (!(await notifyPartners(context, uid, message))) continue;
       writes.push(db.replace(`quiet/${uid}_${device.id}`, { uid, deviceId: device.id, lastSeen: device.data.lastSeen }));
+      writes.push(breakEvent(db, uid, 'no_check_in', device.id, device.data.lastSeen, now));
     }
     await db.commit(writes);
   }
 }
 
 async function announceReturns(context) {
-  const { db } = context;
+  const { db, now } = context;
   const reported = await db.list('quiet');
   const devicePath = (entry) => `users/${entry.data.uid}/devices/${entry.data.deviceId}`;
   const devices = await db.getAll(reported.map(devicePath));
@@ -191,6 +213,8 @@ async function announceReturns(context) {
       const message = returnedAlert(person, device.data.name || 'A device');
       if (!(await notifyPartners(context, entry.data.uid, message))) continue;
     }
-    await db.commit([db.remove(entry.path)]);
+    const writes = [db.remove(entry.path)];
+    if (device) writes.push(breakEvent(db, entry.data.uid, 'checking_in', entry.data.deviceId, entry.data.lastSeen, now));
+    await db.commit(writes);
   }
 }

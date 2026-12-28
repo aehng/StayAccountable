@@ -68,7 +68,6 @@ public class MonitorLoop(Cloud cloud, Store store, Matcher matcher)
     private readonly RepeatFilter repeats = new();
     private DateTime lastCheckIn;
 
-    public event Action<Word>? Detected;
 
     public string State => store.Paused ? "paused" : "ok";
 
@@ -100,7 +99,6 @@ public class MonitorLoop(Cloud cloud, Store store, Matcher matcher)
         {
             if (!repeats.Allow(word.Text, app)) continue;
             outbox.Add(Event.Detection(store.DeviceId, word.Text, word.Severity, app));
-            Detected?.Invoke(word);
         }
     }
 

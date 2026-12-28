@@ -1,11 +1,8 @@
 <resources>
     <string name="app_name">StayAccountable</string>
-    <string name="accessibility_service_description">Lets StayAccountable read the text on your screen and record words from your list, the app they appeared in, and the time. Screen text is not stored or sent. Your partner is told when this is turned off.</string>
-    <string name="channel_alerts">Flagged words</string>
+    <string name="accessibility_service_description">Lets StayAccountable read the text on your screen and record words from your list, the app they appeared in, and the time. Screen text is never sent. Beta builds also keep a copy on this phone to improve matching, which you can turn off under Account. Your partner is told when this is turned off.</string>
     <string name="channel_status">Monitoring status</string>
     <string name="channel_partner">Alerts about people you watch</string>
-    <string name="detection_title">Flagged word recorded</string>
-    <string name="detection_body">It was added to the record your partner can see.</string>
     <string name="status_title">StayAccountable is on</string>
     <string name="status_body">Screen text is being checked.</string>
 
@@ -43,7 +40,7 @@
     <string name="fix_battery">Stop Android putting the app to sleep</string>
     <string name="fix_partner">Add your partner</string>
     <string name="disclosure_title">Screen access</string>
-    <string name="disclosure">StayAccountable uses Android\'s accessibility service to read the text shown by other apps. When a word from the list appears, it records the word, the app and the time, and your partner can see that record. The rest of the screen text is not stored or sent.\n\nIn the next screen choose Installed services (or Downloaded apps), then StayAccountable, and turn it on.</string>
+    <string name="disclosure">StayAccountable uses Android\'s accessibility service to read the text shown by other apps. When a word from the list appears, it records the word, the app and the time, and your partner can see that record. The rest of the screen text is never sent.\n\nThis is a beta: a copy of the screen text is also kept on this phone only, to improve matching. You can turn that off under Account.\n\nIn the next screen choose Installed services (or Downloaded apps), then StayAccountable, and turn it on.</string>
     <string name="agree">I agree, open settings</string>
     <string name="cancel">Cancel</string>
 
@@ -69,6 +66,7 @@
     <string name="signed_in_as">Signed in as %1$s</string>
     <string name="sign_out">Sign out</string>
     <string name="sign_out_warning">Monitoring stops on this phone and your partner will be told.</string>
+    <string name="tuning_switch">Keep a tuning log on this phone (beta)</string>
     <string name="delete_account">Delete account</string>
     <string name="delete_warning">This erases your record and account for good. Your partner will be told.</string>
     <string name="failed">That did not work: %1$s</string>

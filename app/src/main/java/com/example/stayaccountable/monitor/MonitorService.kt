@@ -59,18 +59,28 @@ class MonitorService : AccessibilityService() {
         val app = pendingApp
         val root = rootInActiveWindow ?: return
         if (root.packageName?.toString() != app) return
+        val started = SystemClock.elapsedRealtime()
         val text = StringBuilder()
-        collect(root, text, intArrayOf(MAX_NODES))
-        for (word in matcher.match(text.toString())) {
+        val budget = intArrayOf(MAX_NODES)
+        collect(root, text, budget)
+        val screen = text.toString()
+        val found = matcher.match(screen)
+        Tuning.record(
+            this, appLabel(app), screen, found.map { it.word },
+            nodes = MAX_NODES - budget[0], millis = SystemClock.elapsedRealtime() - started,
+        )
+        Health.alive(this)
+        // Recorded for the partner only. Nothing is shown here: a prompt would tell the person what was caught.
+        for (word in found) {
             if (!repeats.allow(word.word, app)) continue
             Repo.recordDetection(this, word.word, word.severity, appLabel(app))
                 ?.addOnFailureListener { Log.w(TAG, "Could not record a detection", it) }
-            notifyDetection()
         }
     }
 
     private fun collect(node: AccessibilityNodeInfo, out: StringBuilder, budget: IntArray) {
         if (budget[0]-- <= 0 || !node.isVisibleToUser) return
+        if (node.isPassword) return
         node.text?.let { out.append(it).append('\n') }
         node.contentDescription?.let { out.append(it).append('\n') }
         for (i in 0 until node.childCount) node.getChild(i)?.let { collect(it, out, budget) }
@@ -82,12 +92,6 @@ class MonitorService : AccessibilityService() {
 
     private fun openApp() =
         PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-
-    private fun notifyDetection() = post(
-        NOTIFICATION_DETECTION,
-        NotificationCompat.Builder(this, App.CHANNEL_ALERTS).setContentTitle(getString(R.string.detection_title))
-            .setContentText(getString(R.string.detection_body)).setAutoCancel(true),
-    )
 
     private fun showStatus() = post(
         NOTIFICATION_STATUS,
@@ -127,7 +131,6 @@ class MonitorService : AccessibilityService() {
         private const val READ_DELAY_MS = 700L
         private const val MAX_NODES = 3000
         private const val RECHECK_DELAY_MS = 4000L
-        private const val NOTIFICATION_DETECTION = 1
         private const val NOTIFICATION_STATUS = 2
     }
 }

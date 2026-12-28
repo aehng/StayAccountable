@@ -31,6 +31,15 @@ npx wrangler dev --test-scheduled --var FIRESTORE_EMULATOR_HOST:127.0.0.1:8080 -
 curl http://127.0.0.1:8787/__scheduled      # one pass
 ```
 
+## Tuning log (debug builds)
+One JSON line per changed screen: time, app, node count, read time in ms, matched words and the text. To copy it off a test phone (it contains everything that was on screen, so handle it accordingly and never commit it):
+```
+adb exec-out run-as com.example.stayaccountable cat files/tuning/previous.jsonl files/tuning/current.jsonl > tuning.jsonl
+```
+
+## Events a timeline can read
+`users/{uid}/events` with `kind: status`. Monitoring is down from `paused`, `access_lost`, `service_stopped`, `notifications_off` or `signed_out` until the next `monitoring`. `force_stopped`, `interrupted`, `phone_off` and `reinstalled` are recorded afterwards and carry `from` (start) and `at` (end). The worker writes `no_check_in` and `checking_in`, both with `from` = the last check-in.
+
 `adb shell uiautomator dump` briefly detaches accessibility services, so avoid it while testing detection.
 
 ## Deploy (first done 2026-12-27)

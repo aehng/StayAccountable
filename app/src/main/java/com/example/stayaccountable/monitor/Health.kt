@@ -1,17 +1,56 @@
 package com.example.stayaccountable.monitor
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ComponentName
 import android.content.Context
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import com.example.stayaccountable.data.Repo
+import com.stayaccountable.engine.Gap
 import com.stayaccountable.engine.MonitorState
 
 /** Whether monitoring works right now, and telling the backend when that changes. */
 object Health {
     private fun prefs(context: Context) = context.getSharedPreferences("monitor", Context.MODE_PRIVATE)
+
+    /** Notes that the app is running now, so a later start can tell how long it was not. */
+    fun alive(context: Context) {
+        val now = System.currentTimeMillis()
+        val prefs = prefs(context)
+        if (now - prefs.getLong("alive", 0) < 60_000) return
+        prefs.edit().putLong("alive", now).putInt("boot", bootCount(context)).apply()
+    }
+
+    /** Records a break if monitoring had been working and the app has not run for a while. */
+    fun reportGap(context: Context) {
+        val uid = Repo.uid ?: return
+        val prefs = prefs(context)
+        if (prefs.getString("reported_$uid", null) != MonitorState.OK.id) return
+        val lastAlive = prefs.getLong("alive", 0)
+        val cause = Gap.cause(
+            lastAlive,
+            System.currentTimeMillis(),
+            rebooted = prefs.getInt("boot", 0) != bootCount(context),
+            updated = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime > lastAlive,
+            userStopped = userStoppedSince(context, lastAlive),
+        ) ?: return
+        Repo.recordBreak(context, cause, lastAlive)
+        prefs.edit().remove("alive").apply()
+    }
+
+    private fun bootCount(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+
+    // Android only says why an app stopped from version 11.
+    private fun userStoppedSince(context: Context, time: Long): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val last = context.getSystemService(ActivityManager::class.java)
+            .getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull() ?: return false
+        return last.timestamp >= time && last.reason == ApplicationExitInfo.REASON_USER_REQUESTED
+    }
 
     fun isPaused(context: Context) = prefs(context).getBoolean("paused", false)
 
@@ -41,6 +80,9 @@ object Health {
     /** Sends a heartbeat, plus a status event if the state changed since the last report. */
     fun report(context: Context, state: MonitorState = current(context)) {
         val uid = Repo.uid ?: return
+        // A new install of a phone that was here before has to be noticed before its heartbeat overwrites the old one.
+        if (Repo.checkReinstall(context) { report(context, state) }) return
+        alive(context)
         val key = "reported_$uid"
         val previous = prefs(context).getString(key, null)?.let { saved -> MonitorState.entries.firstOrNull { it.id == saved } }
         // The device document first: alerts use its name.

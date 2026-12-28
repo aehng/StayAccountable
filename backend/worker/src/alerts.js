@@ -6,14 +6,29 @@ const STOPPED = {
   signed_out: 'signed out',
   service_stopped: 'stopped the monitoring service',
   notifications_off: 'turned off notifications',
+  // Breaks the phone notices only when it starts again.
+  force_stopped: 'force-stopped the app',
+  interrupted: 'had monitoring interrupted',
+  reinstalled: 'reinstalled the app',
 };
+
+const duration = (ms) => (ms < 2 * 60 * 60 * 1000 ? `${Math.round(ms / 60000)} minutes` : `${Math.round(ms / 3600000)} hours`);
 
 /** The notification for an event that means monitoring stopped, or null. */
 export function statusAlert(event, person, deviceName) {
   const what = event.kind === 'status' ? STOPPED[event.status] : undefined;
   if (!what) return null;
-  return { title: `${person} ${what}`, body: `On ${deviceName}.` };
+  const down = event.from ? `Monitoring was down for ${duration(event.at - event.from)}. ` : '';
+  return { title: `${person} ${what}`, body: `${down}On ${deviceName}.` };
 }
+
+const severityName = (severity) => (severity >= 8 ? 'High' : severity >= 5 ? 'Medium' : 'Low');
+
+/** Never names the word: the partner reveals it in the app if they want to. */
+export const detectionAlert = (event, person) => ({
+  title: `${person}: flagged word recorded`,
+  body: `${severityName(event.severity)} severity, in ${event.app || 'an app'}. Open StayAccountable to review.`,
+});
 
 /** Being quiet is normal in these states. A signed-out person was already reported. */
 export const isExpectedQuiet = (state) => state === 'signed_out' || state === 'shut_down';

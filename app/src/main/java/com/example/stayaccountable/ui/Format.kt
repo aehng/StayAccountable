@@ -20,6 +20,12 @@ fun statusLabel(status: String) = when (status) {
     "notifications_off" -> "Notifications were turned off"
     "signed_out" -> "Signed out"
     "shut_down" -> "Off or asleep"
+    "force_stopped" -> "App was force-stopped"
+    "interrupted" -> "Monitoring was interrupted"
+    "phone_off" -> "Phone was off"
+    "reinstalled" -> "App was reinstalled"
+    "no_check_in" -> "Stopped checking in"
+    "checking_in" -> "Checking in again"
     else -> status
 }
 

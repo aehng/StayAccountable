@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import com.example.stayaccountable.monitor.Health
 import com.example.stayaccountable.monitor.Heartbeat
 import com.google.firebase.auth.ktx.auth
 import com.google.firebase.firestore.ktx.firestore
@@ -19,9 +20,8 @@ class App : Application() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ALERTS, getString(R.string.channel_alerts), NotificationManager.IMPORTANCE_DEFAULT),
-            )
+            // Older builds told the monitored person about each flagged word.
+            manager.deleteNotificationChannel("alerts")
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_STATUS, getString(R.string.channel_status), NotificationManager.IMPORTANCE_LOW),
             )
@@ -29,11 +29,12 @@ class App : Application() {
                 NotificationChannel(CHANNEL_PARTNER, getString(R.string.channel_partner), NotificationManager.IMPORTANCE_HIGH),
             )
         }
+        // Before anything marks the app as alive again.
+        Health.reportGap(this)
         Heartbeat.schedule(this)
     }
 
     companion object {
-        const val CHANNEL_ALERTS = "alerts"
         const val CHANNEL_STATUS = "status"
         // The worker names this channel when it sends a push.
         const val CHANNEL_PARTNER = "partner"

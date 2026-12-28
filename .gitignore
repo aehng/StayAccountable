@@ -19,6 +19,7 @@ node_modules/
 *.log
 bin/
 obj/
+*.jsonl
 .wrangler/
 .dev.vars
 *firebase-adminsdk*.json

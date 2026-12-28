@@ -1,7 +1,9 @@
 package com.example.stayaccountable.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
+import android.provider.Settings
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.ktx.auth
@@ -11,6 +13,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.ktx.firestore
 import com.google.firebase.ktx.Firebase
 import com.google.firebase.messaging.ktx.messaging
@@ -37,11 +40,42 @@ object Repo {
     private fun userDoc(uid: String): DocumentReference = db.collection("users").document(uid)
     private fun me() = uid?.let(::userDoc)
 
+    private fun devicePrefs(context: Context) = context.getSharedPreferences("device", Context.MODE_PRIVATE)
+
+    // ANDROID_ID survives a reinstall, which is how one is noticed. It differs for every app.
+    @SuppressLint("HardwareIds")
     fun deviceId(context: Context): String {
-        val prefs = context.getSharedPreferences("device", Context.MODE_PRIVATE)
-        return prefs.getString("id", null)
-            ?: UUID.randomUUID().toString().also { prefs.edit().putString("id", it).apply() }
+        val prefs = devicePrefs(context)
+        return prefs.getString("id", null) ?: (
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: UUID.randomUUID().toString()
+            ).also { prefs.edit().putString("id", it).putBoolean("fresh", true).apply() }
     }
+
+    private var checkingReinstall = false
+
+    /**
+     * On a new install, looks for an earlier record of this phone and, if there is one, records the
+     * reinstall. Returns true while that is under way; [then] runs when it is done.
+     */
+    fun checkReinstall(context: Context, then: () -> Unit): Boolean {
+        val device = me()?.collection("devices")?.document(deviceId(context)) ?: return false
+        val prefs = devicePrefs(context)
+        if (!prefs.getBoolean("fresh", false)) return false
+        if (checkingReinstall) return true
+        checkingReinstall = true
+        device.get(Source.SERVER).addOnCompleteListener { task ->
+            checkingReinstall = false
+            val seen = task.takeIf { it.isSuccessful }?.result?.getTimestamp("lastSeen")
+            if (seen != null) recordBreak(context, "reinstalled", seen.toDate().time)
+            prefs.edit().putBoolean("fresh", false).apply()
+            then()
+        }
+        return true
+    }
+
+    /** A break in monitoring that ran from [from] until now. */
+    fun recordBreak(context: Context, status: String, from: Long) =
+        record(context, mapOf("kind" to "status", "status" to status, "from" to from))
 
     private fun deviceName() = "${Build.MANUFACTURER.replaceFirstChar(Char::uppercase)} ${Build.MODEL}"
 
