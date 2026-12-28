@@ -236,3 +236,84 @@ test('a request to leave an app unread is pushed to the partner', async () => {
   assert.deepEqual(sent, ['al-token: al asks to leave an app unread']);
   assert.ok(bodies[0].includes('My Bank') && bodies[0].includes('banking'));
 });
+
+const ask = async (uid, at) => {
+  await db.set(`users/${uid}/allowed/r1`, { name: 'Shop', kind: 'app' });
+  await event(uid, 'ask', { kind: 'status', status: 'allow_requested', app: 'Shop', request: 'r1' }, at - 20e3);
+};
+
+test('a waiting request reminds the partner the same day, the next day and 3 days later', async () => {
+  await pair('ro');
+  const start = Date.now();
+  await device('ro', start + 200 * H);
+  await ask('ro', start);
+  await sweep(start);
+  assert.equal(sent.length, 1);
+  for (const [hours, total] of [[1, 1], [5, 2], [23, 2], [25, 3], [95, 3], [97, 4], [180, 4]]) {
+    await sweep(start + hours * H);
+    assert.equal(sent.length, total, `after ${hours} hours`);
+  }
+  assert.ok(sent.every((s) => s.startsWith('ro-token: ')));
+});
+
+test('approval deletes what was held and ends the reminders', async () => {
+  await pair('su');
+  const start = Date.now();
+  await device('su', start + 10 * H);
+  await ask('su', start);
+  await db.set('users/su/held/h1', { request: 'r1', word: 'cat' });
+  await db.set('users/su/held/other', { request: 'r2', word: 'cat' });
+  await sweep(start);
+  await db.set('users/su/allowed/r1', { name: 'Shop', kind: 'app', approved: true });
+  await sweep(start + 5 * H);
+  assert.equal(sent.length, 1);
+  assert.deepEqual((await db.list('users/su/held')).map((d) => d.id), ['other']);
+  assert.equal((await db.list('reminders')).length, 0);
+});
+
+test('a declined or withdrawn request keeps what was held and is not chased', async () => {
+  for (const [uid, answer] of [['ta', { approved: false }], ['ub', { withdrawnAt: new Date() }]]) {
+    await pair(uid);
+    const start = Date.now();
+    await device(uid, start + 10 * H);
+    await ask(uid, start);
+    await db.set(`users/${uid}/held/h1`, { request: 'r1', word: 'cat' });
+    await sweep(start);
+    await db.set(`users/${uid}/allowed/r1`, { name: 'Shop', ...answer });
+    await sweep(start + 5 * H);
+    assert.equal((await db.list(`users/${uid}/held`)).length, 1);
+  }
+  assert.equal(sent.length, 2);
+  assert.equal((await db.list('reminders')).length, 0);
+});
+
+test('each partner is only alerted at their chosen level', async () => {
+  await pair('vi');
+  await db.set('users/vi/partners/vi-pat', { alertLevel: 8 });
+  await device('vi', Date.now());
+  const start = Date.now() - 30e3;
+  await event('vi', 'low', { kind: 'detection', severity: 3, app: 'Chrome' }, start);
+  await event('vi', 'high', { kind: 'detection', severity: 9, app: 'Chrome' }, start + 1);
+  await sweep();
+  assert.equal(sent.length, 1);
+  assert.ok(bodies[0].includes('High'));
+});
+
+test('asking for help is pushed to the partner with the message', async () => {
+  await pair('wu');
+  await device('wu', Date.now());
+  await event('wu', 'h', { kind: 'status', status: 'help', message: 'Call me tonight?', at: Date.now() }, Date.now() - 20e3);
+  await sweep();
+  assert.deepEqual(sent, ['wu-token: wu is asking for help']);
+  assert.equal(bodies[0], 'Call me tonight?');
+});
+
+test('turning off your own monitoring is told once, and the quiet that follows is expected', async () => {
+  await pair('xi');
+  const now = Date.now();
+  await device('xi', now - 30e3, 'watch_only');
+  await event('xi', 'w', { kind: 'status', status: 'watch_only', at: now }, now - 20e3);
+  await sweep(now);
+  await sweep(now + 5 * H);
+  assert.deepEqual(sent, ['xi-token: xi stopped monitoring their phone']);
+});

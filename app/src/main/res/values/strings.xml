@@ -98,4 +98,12 @@
     <string name="merged_body">%1$s is now your Google account, with your history. Enter a password if you also want to sign in with email.</string>
     <string name="keep_password">Keep email sign-in</string>
     <string name="google_only">Google only</string>
+    <string name="withdraw">Withdraw request</string>
+    <string name="allowed_withdrawn">Withdrawn: screen is read</string>
+    <string name="watch_only_choose">I only hold my partner accountable</string>
+    <string name="watch_only_confirm">This phone will not be monitored. You see your partner\'s record; they do not see yours. If monitoring was on, your partner is told.</string>
+    <string name="watch_only_agree">Do not monitor this phone</string>
+    <string name="watch_only_title">Holding your partner accountable</string>
+    <string name="watch_only_detail">This phone is not monitored. Enter your partner\'s code under Partner.</string>
+    <string name="watch_only_off">Monitor this phone too</string>
 </resources>

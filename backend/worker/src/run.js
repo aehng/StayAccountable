@@ -1,5 +1,5 @@
 import {
-  SILENCE_MS, deletedAlert, detectionAlert, isExpectedQuiet, removedAlert, returnedAlert, silentAlert, statusAlert,
+  SILENCE_MS, deletedAlert, detectionAlert, isExpectedQuiet, reminderAlert, removedAlert, returnedAlert, silentAlert, statusAlert,
 } from './alerts.js';
 import { Firestore } from './firestore.js';
 import { accessToken } from './google.js';
@@ -14,6 +14,8 @@ const FIRST_RUN_LOOKBACK_MS = 10 * 60 * 1000;
 const EVENT_PAGE = 200;
 // Flagged words come in bursts; one push covers a burst.
 const DETECTION_COOLDOWN_MS = 5 * 60 * 1000;
+// Reminders for an unanswered skip request: the same day, the next day, then 3 days after that.
+const REMIND_AFTER_MS = [4, 24, 96].map((hours) => hours * 60 * 60 * 1000);
 
 /** One pass over everything a partner might need to hear about. */
 export async function run(env, { fetch: fetcher = (...args) => fetch(...args), now = Date.now() } = {}) {
@@ -23,7 +25,7 @@ export async function run(env, { fetch: fetcher = (...args) => fetch(...args), n
 
   // One failing part must not stop the others.
   const failures = [];
-  for (const part of [announceRemovals, deleteAccounts, announceEvents, announceSilence, announceReturns]) {
+  for (const part of [announceRemovals, deleteAccounts, announceEvents, followRequests, announceSilence, announceReturns]) {
     try {
       if (context.room()) await part(context);
     } catch (error) {
@@ -57,10 +59,10 @@ async function pushTo({ env, fetch: fetcher, db }, uid, { title, body }) {
   return delivered;
 }
 
-async function notifyPartners(context, owner, message) {
+async function notifyPartners(context, owner, message, wants = () => true) {
   let delivered = true;
   for (const partner of await context.db.list(`users/${owner}/partners`)) {
-    if (partner.data.removedAt) continue;
+    if (partner.data.removedAt || !wants(partner.data)) continue;
     if (!(await pushTo(context, partner.id, message))) delivered = false;
   }
   return delivered;
@@ -89,13 +91,14 @@ async function deleteAccounts(context) {
   }
 
   const under = (name) => db.list(`users/${uid}/${name}`, ['events', 'usage', 'held'].includes(name) ? EVENT_PAGE : 50);
-  const [events, usage, held, allowed, devices, partners, watching, tokens] = [
-    await under('events'), await under('usage'), await under('held'), await under('allowed'), await under('devices'), await under('partners'),
+  const [words, suggestions, events, usage, held, allowed, devices, partners, watching, tokens] = [
+    await under('words'), await under('suggestions'), await under('events'), await under('usage'), await under('held'), await under('allowed'), await under('devices'), await under('partners'),
     await under('watching'), await under('pushTokens'),
   ];
+  const reminders = await db.query({ collection: 'reminders', where: [['uid', 'EQUAL', uid]] });
   const invites = await db.query({ collection: 'invites', where: [['ownerUid', 'EQUAL', uid]] });
   const paths = [
-    ...[events, usage, held, allowed, devices, partners, watching, tokens, invites].flat().map((d) => d.path),
+    ...[words, suggestions, events, usage, held, allowed, devices, partners, watching, tokens, invites, reminders].flat().map((d) => d.path),
     ...partners.map((p) => `users/${p.id}/watching/${uid}`),
     ...watching.map((w) => `users/${w.id}/partners/${uid}`),
     ...devices.map((d) => `quiet/${uid}_${d.id}`),
@@ -150,6 +153,9 @@ async function announceEvents(context) {
       const person = nameOf(await db.get(`users/${uid}`));
       const device = await db.get(`users/${uid}/devices/${event.data.deviceId}`);
       if (!(await notifyPartners(context, uid, statusAlert(event.data, person, device?.name || 'a device')))) break;
+      if (event.data.status === 'allow_requested' && event.data.request) {
+        await db.set(`reminders/${uid}_${event.data.request}`, { uid, request: event.data.request, askedAt: new Date(now), sent: 0 });
+      }
     }
     // The untouched timestamp string keeps microseconds that a Date would drop.
     cursor = { createdAt: event.raw.fields.createdAt.timestampValue, name: event.raw.name };
@@ -164,9 +170,43 @@ async function announceDetection(context, uid, detection) {
   const last = await db.get(`pushes/${uid}`);
   if (last && now - last.detectionAt < DETECTION_COOLDOWN_MS) return true;
   const person = nameOf(await db.get(`users/${uid}`));
-  if (!(await notifyPartners(context, uid, detectionAlert(detection, person)))) return false;
-  await db.set(`pushes/${uid}`, { detectionAt: new Date(now) });
+  // A flag below every partner's level must not start the cooldown and swallow a worse one.
+  let wanted = false;
+  const wants = (partner) => {
+    const yes = (detection.severity ?? 10) >= (partner.alertLevel ?? 1);
+    wanted ||= yes;
+    return yes;
+  };
+  if (!(await notifyPartners(context, uid, detectionAlert(detection, person), wants))) return false;
+  if (wanted) await db.set(`pushes/${uid}`, { detectionAt: new Date(now) });
   return true;
+}
+
+/**
+ * Skip requests until a partner answers or the person withdraws: remind the partner a few times, and
+ * on approval delete what was held, which only the server can do.
+ */
+async function followRequests(context) {
+  const { db, now } = context;
+  const open = await db.list('reminders');
+  const requestPath = (entry) => `users/${entry.data.uid}/allowed/${entry.data.request}`;
+  const requests = await db.getAll(open.map(requestPath));
+  for (const entry of open) {
+    if (!context.room()) return;
+    const { uid, request, askedAt, sent } = entry.data;
+    const asked = requests.get(requestPath(entry))?.data;
+    if (asked?.approved === true) {
+      const held = await db.query({ parent: `users/${uid}`, collection: 'held', where: [['request', 'EQUAL', request]], limit: EVENT_PAGE });
+      const writes = held.map((doc) => db.remove(doc.path));
+      if (held.length < EVENT_PAGE) writes.push(db.remove(entry.path));
+      await db.commit(writes);
+    } else if (!asked || asked.approved === false || asked.withdrawnAt) {
+      await db.commit([db.remove(entry.path)]);
+    } else if (sent < REMIND_AFTER_MS.length && now - askedAt >= REMIND_AFTER_MS[sent]) {
+      const person = nameOf(await db.get(`users/${uid}`));
+      if (await notifyPartners(context, uid, reminderAlert(asked, person))) await db.commit([db.merge(entry.path, { sent: sent + 1 })]);
+    }
+  }
 }
 
 /** An entry in the person's record for a spell the server saw, so it can be shown as a break. */

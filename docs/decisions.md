@@ -14,9 +14,13 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 | A built-in list of password, banking and payment apps is not read; other apps need a partner's approval | Nothing in them can reach the partner or the tuning log. Matched by package name, so a name cannot earn a skip. Banking websites are covered below. |
 | No pause, and no switch for the beta text log | The owner asked that text logging only ever stops automatically, on skipped apps and sites. |
 | Banking websites are skipped by reading the browser's address bar | Chrome, Samsung Internet, Firefox, Edge and Brave. Other browsers are read in full. The last seen site counts while the bar is scrolled away. |
-| While a skip request waits, matches are held where the partner cannot see them | They appear if the partner declines and stay hidden if they approve. An unanswered request stays hidden until the owner decides otherwise. |
+| While a skip request waits, matches are held where the partner cannot see them | They stay hidden however long it waits, appear if the partner declines or the person withdraws, and are deleted on approval. |
 | An app or site that sounds like a bank gets one suggestion to ask for a skip | Nothing is skipped on a guess. |
 | Google sign-in, and a Google account is the one that lasts | An email account can merge into it and keep its password; nothing unlinks Google. Firebase hides whether an email exists, so the app offers to keep the password after Google replaces it (it remembers `hasPassword` on the user). |
+| An unanswered request reminds the partner after 4 hours, 1 day and 4 days | Apps and sites only. Then it stops. |
+| Context the phone judges harmless lowers a match one level | It is never hidden. The list's own level is kept on the record. |
+| Partners own the alert level and word weights | The monitored person can only suggest, so neither can be used to dodge. |
+| Setup offers "accountable to each other" (default) or "I only hold my partner accountable" | The second phone is not read. Switching to it after monitoring tells the partner. When mutual, one code links both ways. |
 | App name and time are recorded whenever monitoring is on | Including skipped apps, so nothing is invisible. Kept apart from events, in `usage`. |
 | Extra words are hand-picked from the CC0 LDNOOBW V2 list | No credit required. The whole list would flood the partner with false alarms. |
 | Beta builds log screen text on the phone only, newest 20 MB, password fields skipped | Needed to tune matching. It never leaves the phone by itself, can be turned off under Account, and is erased on sign-out. |

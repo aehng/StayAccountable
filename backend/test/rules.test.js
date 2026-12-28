@@ -153,3 +153,56 @@ test('approval keeps held matches hidden, also after the skip is ended', async (
   await assertSucceeds(updateDoc(allowed('pat'), { endedAt: serverTimestamp() }));
   await assertFails(heldList('pat'));
 });
+
+test('the person can withdraw a waiting request, which shows what was held', async () => {
+  await linkPartner();
+  await assertSucceeds(setDoc(allowed('sam'), request()));
+  await assertSucceeds(setDoc(heldDoc('sam'), held()));
+  await assertFails(updateDoc(allowed('pat'), { withdrawnAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(allowed('sam'), { withdrawnAt: serverTimestamp() }));
+  await assertSucceeds(heldList('pat'));
+  await assertFails(updateDoc(allowed('pat'), decision(true)));
+});
+
+test('a decided request cannot be withdrawn', async () => {
+  await linkPartner();
+  await assertSucceeds(setDoc(allowed('sam'), request()));
+  await assertSucceeds(updateDoc(allowed('pat'), decision(true)));
+  await assertFails(updateDoc(allowed('sam'), { withdrawnAt: serverTimestamp() }));
+});
+
+test('only the partner sets their alert level', async () => {
+  await linkPartner();
+  const link = (uid) => doc(db(uid), 'users/sam/partners/pat');
+  await assertFails(updateDoc(link('sam'), { alertLevel: 11 }));
+  await assertFails(updateDoc(link('pat'), { alertLevel: 'none' }));
+  await assertFails(updateDoc(link('pat'), { alertLevel: 8, code: 'x' }));
+  await assertSucceeds(updateDoc(link('pat'), { alertLevel: 8 }));
+});
+
+test('word weights are set by partners; the person can only suggest', async () => {
+  const word = (uid) => doc(db(uid), 'users/sam/words/kiss');
+  const idea = (uid) => doc(db(uid), 'users/sam/suggestions/kiss');
+  const weight = { severity: 0, by: 'pat', updatedAt: serverTimestamp() };
+  await linkPartner();
+  await assertFails(setDoc(word('sam'), { ...weight, by: 'sam' }));
+  await assertFails(setDoc(word('eve'), { ...weight, by: 'eve' }));
+  await assertFails(setDoc(word('pat'), { ...weight, severity: 11 }));
+  await assertSucceeds(setDoc(word('pat'), weight));
+  await assertSucceeds(getDoc(word('sam')));
+  await assertFails(deleteDoc(word('sam')));
+  await assertSucceeds(setDoc(idea('sam'), { severity: 0, reason: 'films', createdAt: serverTimestamp() }));
+  await assertFails(setDoc(idea('pat'), { severity: 0, reason: '', createdAt: serverTimestamp() }));
+  await assertSucceeds(getDoc(idea('pat')));
+  await assertSucceeds(deleteDoc(idea('pat')));
+});
+
+test('a partner can mark a flag as fine but change nothing else', async () => {
+  await linkPartner();
+  const flag = (uid) => doc(db(uid), 'users/sam/events/e1');
+  await assertSucceeds(setDoc(flag('sam'), { kind: 'detection', word: 'cat', severity: 8, createdAt: serverTimestamp() }));
+  await assertFails(updateDoc(flag('sam'), { fineAt: serverTimestamp(), fineBy: 'sam' }));
+  await assertFails(updateDoc(flag('pat'), { severity: 1 }));
+  await assertFails(updateDoc(flag('pat'), { fineAt: serverTimestamp(), fineBy: 'someone' }));
+  await assertSucceeds(updateDoc(flag('pat'), { fineAt: serverTimestamp(), fineBy: 'pat' }));
+});

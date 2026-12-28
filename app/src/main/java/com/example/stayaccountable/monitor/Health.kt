@@ -17,6 +17,20 @@ import com.stayaccountable.engine.MonitorState
 object Health {
     private fun prefs(context: Context) = context.getSharedPreferences("monitor", Context.MODE_PRIVATE)
 
+    /** This phone only holds a partner accountable: it is not read and does not check in. */
+    fun watchOnly(context: Context) = prefs(context).getBoolean("watchOnly_${Repo.uid}", false)
+
+    /** Turning monitoring off on a phone that had it tells the partner. */
+    fun setWatchOnly(context: Context, value: Boolean) {
+        val uid = Repo.uid ?: return
+        val prefs = prefs(context)
+        if (value && prefs.getString("reported_$uid", null) != null) {
+            Repo.heartbeat(context, "watch_only")
+            Repo.recordStatus(context, "watch_only")
+        }
+        prefs.edit().putBoolean("watchOnly_$uid", value).remove("reported_$uid").apply()
+    }
+
     /** Notes that the app is running now, so a later start can tell how long it was not. */
     fun alive(context: Context) {
         val now = System.currentTimeMillis()
@@ -28,6 +42,7 @@ object Health {
     /** Records a break if monitoring had been working and the app has not run for a while. */
     fun reportGap(context: Context) {
         val uid = Repo.uid ?: return
+        if (watchOnly(context)) return
         val prefs = prefs(context)
         if (prefs.getString("reported_$uid", null) != MonitorState.OK.id) return
         val lastAlive = prefs.getLong("alive", 0)
@@ -73,6 +88,7 @@ object Health {
     /** Sends a heartbeat, plus a status event if the state changed since the last report. */
     fun report(context: Context, state: MonitorState = current(context)) {
         val uid = Repo.uid ?: return
+        if (watchOnly(context)) return
         // A new install of a phone that was here before has to be noticed before its heartbeat overwrites the old one.
         if (Repo.checkReinstall(context) { report(context, state) }) return
         alive(context)

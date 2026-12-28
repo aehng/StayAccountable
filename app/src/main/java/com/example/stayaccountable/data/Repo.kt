@@ -29,9 +29,9 @@ data class Event(
 /** A request to leave [target] unread. [approved] is null until a partner decides. */
 data class Allowed(
     val id: String, val target: String, val name: String, val reason: String,
-    val approved: Boolean?, val site: Boolean, val ended: Boolean,
+    val approved: Boolean?, val site: Boolean, val ended: Boolean, val withdrawn: Boolean,
 ) {
-    val active get() = approved == null || (approved && !ended)
+    val active get() = !withdrawn && (approved == null || (approved && !ended))
 }
 
 data class Usage(val app: String, val from: Long, val to: Long)
@@ -39,7 +39,7 @@ data class Usage(val app: String, val from: Long, val to: Long)
 data class Device(val name: String, val state: String, val lastSeen: Long)
 
 /** A person on either end of a partner link. */
-data class Person(val uid: String, val email: String)
+data class Person(val uid: String, val email: String, val returnCode: String? = null)
 
 /**
  * All cloud data. Firestore keeps writes made offline and sends them when the phone reconnects,
@@ -178,6 +178,7 @@ object Repo {
                             approved = it.getBoolean("approved"),
                             site = it.getString("kind") == "site",
                             ended = it.contains("endedAt"),
+                            withdrawn = it.contains("withdrawnAt"),
                         )
                     },
                 )
@@ -188,10 +189,10 @@ object Repo {
      * Asks the partner to approve leaving [target] unread. Until they answer it is still read, and what is
      * found there is held where the partner cannot see it. Requests are never removed or replaced.
      */
-    fun askToSkip(context: Context, target: String, name: String, reason: String, site: Boolean = false): Task<DocumentReference>? {
-        val requests = me()?.collection("allowed") ?: return null
-        record(context, mapOf("kind" to "status", "status" to "allow_requested", "app" to name, "reason" to reason, "site" to site))
-        return requests.add(
+    fun askToSkip(context: Context, target: String, name: String, reason: String, site: Boolean = false): Task<Void>? {
+        val request = me()?.collection("allowed")?.document() ?: return null
+        record(context, mapOf("kind" to "status", "status" to "allow_requested", "app" to name, "reason" to reason, "site" to site, "request" to request.id))
+        return request.set(
             mapOf(
                 "target" to target, "name" to name, "kind" to if (site) "site" else "app",
                 "reason" to reason, "requestedAt" to FieldValue.serverTimestamp(),
@@ -199,8 +200,40 @@ object Repo {
         )
     }
 
+    /** Takes back a request that is still waiting, which shows the partner what was held. */
+    fun withdrawRequest(owner: String, id: String) =
+        userDoc(owner).collection("allowed").document(id).update("withdrawnAt", FieldValue.serverTimestamp())
+
     fun decideAllowed(owner: String, id: String, approved: Boolean) = userDoc(owner).collection("allowed").document(id)
         .update(mapOf("approved" to approved, "decidedBy" to uid, "decidedAt" to FieldValue.serverTimestamp()))
+
+    /** A partner's word weights. 0 turns a word off. */
+    fun watchWords(owner: String, onChange: (Map<String, Int>) -> Unit): ListenerRegistration =
+        userDoc(owner).collection("words").addSnapshotListener { snapshot, _ ->
+            snapshot?.let { s -> onChange(s.documents.associate { it.id to (it.getLong("severity")?.toInt() ?: 0) }) }
+        }
+
+    fun setWord(owner: String, word: String, severity: Int) = userDoc(owner).collection("words").document(word)
+        .set(mapOf("severity" to severity, "by" to uid, "updatedAt" to FieldValue.serverTimestamp()))
+
+    fun suggestWord(word: String, severity: Int, reason: String) = me()?.collection("suggestions")?.document(word)
+        ?.set(mapOf("severity" to severity, "reason" to reason, "createdAt" to FieldValue.serverTimestamp()))
+
+    fun dismissSuggestion(owner: String, word: String) = userDoc(owner).collection("suggestions").document(word).delete()
+
+    /** A partner says a flag was fine. The record keeps it. */
+    fun markFine(owner: String, id: String) = userDoc(owner).collection("events").document(id)
+        .update(mapOf("fineAt" to FieldValue.serverTimestamp(), "fineBy" to uid))
+
+    fun setAlertLevel(owner: String, level: Int) =
+        userDoc(owner).collection("partners").document(uid.orEmpty()).update("alertLevel", level)
+
+    /** Shown to partners so they can call or text. Blank removes it. */
+    fun setPhone(number: String) = me()?.set(mapOf("phone" to number.trim()), SetOptions.merge())
+
+    /** "I need help right now": the partner is pushed the message. */
+    fun askForHelp(context: Context, message: String) =
+        record(context, mapOf("kind" to "status", "status" to "help", "message" to message.trim().take(200)))
 
     /** Ends an approved skip, so it is read again. */
     fun endAllowed(owner: String, id: String) =
@@ -265,15 +298,20 @@ object Repo {
     }
 
     /** Becomes the partner of whoever made [code]. Resolves to their email. */
-    fun acceptInvite(code: String): Task<String> {
+    fun acceptInvite(code: String, mutual: Boolean): Task<String> {
         val current = checkNotNull(user)
         return db.collection("invites").document(code).get().continueWithTask { task ->
             val invite = task.result
             val owner = invite.getString("ownerUid") ?: throw IllegalArgumentException("That code does not exist.")
             require(owner != current.uid) { "That is your own code. Your partner needs to enter it." }
             val email = invite.getString("ownerEmail").orEmpty()
-            userDoc(owner).collection("partners").document(current.uid)
-                .set(mapOf("email" to current.email, "code" to code, "createdAt" to FieldValue.serverTimestamp()))
+            // With [mutual], a code of our own goes back on the link so their app can make us accountable to them too.
+            val back = if (mutual) createInvite() else Tasks.forResult<String>(null)
+            back.continueWithTask { made ->
+                    val link = mapOf("email" to current.email, "code" to code, "createdAt" to FieldValue.serverTimestamp())
+                    userDoc(owner).collection("partners").document(current.uid)
+                        .set(made.result?.let { link + ("returnCode" to it) } ?: link)
+                }
                 .continueWithTask { linked ->
                     linked.result
                     userDoc(current.uid).collection("watching").document(owner).set(mapOf("email" to email))
@@ -289,7 +327,7 @@ object Repo {
     private fun watchPeople(collection: String, onChange: (List<Person>) -> Unit): ListenerRegistration? =
         me()?.collection(collection)?.addSnapshotListener { snapshot, _ ->
             snapshot?.let { s ->
-                onChange(s.documents.filterNot { it.contains("removedAt") }.map { Person(it.id, it.getString("email").orEmpty()) })
+                onChange(s.documents.filterNot { it.contains("removedAt") }.map { Person(it.id, it.getString("email").orEmpty(), it.getString("returnCode")) })
             }
         }
 

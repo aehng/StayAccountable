@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.widget.LinearLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.stayaccountable.R
+import com.example.stayaccountable.data.Person
 import com.example.stayaccountable.data.Repo
 import com.example.stayaccountable.monitor.Health
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -61,8 +62,22 @@ class MainActivity : Screen() {
                 }
             },
         )
-        listen(Repo.watchPartners { hasPartner = it.isNotEmpty(); render() })
+        listen(
+            Repo.watchPartners {
+                hasPartner = it.isNotEmpty()
+                it.forEach(::acceptReturn)
+                render()
+            },
+        )
         render()
+    }
+
+    // A partner who linked as mutual sent a code back. Used once, so stopping later stays stopped.
+    private fun acceptReturn(person: Person) {
+        val code = person.returnCode ?: return
+        val used = getSharedPreferences("returns", MODE_PRIVATE)
+        if (used.getBoolean(code, false)) return
+        Repo.acceptInvite(code, mutual = false).addOnSuccessListener { used.edit().putBoolean(code, true).apply() }
     }
 
     private fun stopWatched() {
@@ -87,6 +102,13 @@ class MainActivity : Screen() {
     private fun render() {
         if (!::status.isInitialized) return
         status.removeAllViews()
+        if (Health.watchOnly(this)) {
+            val card = status.card(16)
+            card.text(getString(R.string.watch_only_title), com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
+            card.text(getString(R.string.watch_only_detail))
+            card.button(R.string.watch_only_off, Kind.OUTLINED) { Health.setWatchOnly(this, false); Health.report(this); render() }
+            return
+        }
         val state = Health.current(this)
         val (titleId, detailId, color) = when (state) {
             MonitorState.OK -> Triple(R.string.state_on, if (hasPartner) R.string.state_on_detail else R.string.state_on_no_partner, R.color.ok)
@@ -103,7 +125,17 @@ class MainActivity : Screen() {
         if (state == MonitorState.SERVICE_STOPPED) card.button(R.string.fix_access) { openAccessSettings() }
         if (!Health.notificationsOn(this)) card.button(R.string.fix_notifications, Kind.OUTLINED) { askForNotifications() }
         if (!Health.batteryUnrestricted(this)) card.button(R.string.fix_battery, Kind.OUTLINED) { askToSkipBatteryLimits() }
+        if (!Health.hasAccess(this)) card.button(R.string.watch_only_choose, Kind.QUIET, 4) { confirmWatchOnly() }
         if (!hasPartner) card.button(R.string.fix_partner, Kind.OUTLINED) { startActivity(Intent(this, PartnerActivity::class.java)) }
+    }
+
+    private fun confirmWatchOnly() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.watch_only_choose)
+            .setMessage(R.string.watch_only_confirm)
+            .setPositiveButton(R.string.watch_only_agree) { _, _ -> Health.setWatchOnly(this, true); render() }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun askForAccess() {

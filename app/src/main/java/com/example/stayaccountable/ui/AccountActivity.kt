@@ -20,6 +20,16 @@ class AccountActivity : Screen() {
         val column = column()
         column.title(R.string.account)
         column.text(getString(R.string.signed_in_as, email))
+        val watchOnly = Health.watchOnly(this)
+        column.button(if (watchOnly) R.string.watch_only_off else R.string.watch_only_choose, Kind.OUTLINED, 24) {
+            if (watchOnly) {
+                Health.setWatchOnly(this, false)
+                Health.report(this)
+                recreate()
+            } else {
+                confirm(getString(R.string.watch_only_confirm), R.string.watch_only_agree) { Health.setWatchOnly(this, true); recreate() }
+            }
+        }
         column.button(R.string.sign_out, Kind.OUTLINED, 24) {
             confirm(getString(R.string.sign_out_warning), R.string.sign_out) { signOut() }
         }

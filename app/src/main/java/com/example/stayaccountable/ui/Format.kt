@@ -17,6 +17,7 @@ fun severityLabel(severity: Int) = when {
 
 fun statusLabel(status: String) = when (status) {
     "monitoring", "ok" -> "Monitoring is on"
+    "help" -> "Asked for help"
     "paused" -> "Paused monitoring"
     "access_lost" -> "Screen access was turned off"
     "service_stopped" -> "Monitoring service stopped"
@@ -39,6 +40,7 @@ fun eventTitle(event: Event) = when (event.kind) {
 
 fun Context.allowedState(entry: Allowed): String = getString(
     when {
+        entry.withdrawn -> R.string.allowed_withdrawn
         entry.approved == null -> R.string.allowed_waiting
         !entry.approved -> R.string.allowed_no
         entry.ended -> R.string.allowed_ended

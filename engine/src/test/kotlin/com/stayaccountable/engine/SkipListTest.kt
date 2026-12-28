@@ -25,6 +25,12 @@ class SkipListTest {
         assertNull(app(false).holding("com.example.shop", host = null))
     }
 
+    @Test fun `a withdrawn request no longer holds anything`() {
+        val list = SkipList(listOf(SkipRequest("r1", "com.example.shop", site = false, approved = null, ended = false, withdrawn = true)))
+        assertNull(list.holding("com.example.shop", host = null))
+        assertFalse(list.skipsApp("com.example.shop"))
+    }
+
     @Test fun `websites are matched by domain`() {
         val list = SkipList(listOf(SkipRequest("s1", "example.com", site = true, approved = null, ended = false)))
         assertEquals("s1", list.holding("com.android.chrome", "shop.example.com"))

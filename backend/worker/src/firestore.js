@@ -70,7 +70,7 @@ export class Firestore {
   }
 
   /** `where` is a list of [field, operator, value]. Results are ordered by `orderBy` then document name. */
-  async query({ collection, group = false, where = [], orderBy, startAt, limit }) {
+  async query({ collection, parent, group = false, where = [], orderBy, startAt, limit }) {
     const filters = where.map(([field, op, value]) => ({ fieldFilter: { field: { fieldPath: field }, op, value: toValue(value) } }));
     const structuredQuery = {
       from: [{ collectionId: collection, allDescendants: group }],
@@ -79,7 +79,7 @@ export class Firestore {
       startAt,
       limit,
     };
-    const result = await this.call(`${this.root}:runQuery`, 'POST', { structuredQuery });
+    const result = await this.call(`${parent ? this.name(parent) : this.root}:runQuery`, 'POST', { structuredQuery });
     return result.filter((r) => r.document).map((r) => this.document(r.document));
   }
 

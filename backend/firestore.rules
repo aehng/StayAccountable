@@ -20,6 +20,15 @@ service cloud.firestore {
         allow create: if isUser(uid)
           && request.resource.data.kind in ['detection', 'status']
           && request.resource.data.createdAt == request.time;
+        // A partner can say a flag was fine. The flag itself stays as it was.
+        allow update: if isPartnerOf(uid) && marksFine();
+      }
+
+      function marksFine() {
+        return resource.data.kind == 'detection'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fineAt', 'fineBy'])
+          && request.resource.data.fineAt == request.time
+          && request.resource.data.fineBy == request.auth.uid;
       }
 
       // Which app was in front and when. Added to, never changed.
@@ -28,8 +37,8 @@ service cloud.firestore {
         allow create: if isUser(uid) && request.resource.data.createdAt == request.time;
       }
 
-      // Requests to leave an app or website unread. A partner decides each one once. None can be
-      // removed, so what was held under it stays accounted for.
+      // Requests to leave an app or website unread. A partner decides each one once, or the person
+      // withdraws it while it waits. None can be removed, so what was held under it stays accounted for.
       match /allowed/{id} {
         allow read: if isUser(uid) || isPartnerOf(uid);
         allow create: if isUser(uid)
@@ -38,9 +47,16 @@ service cloud.firestore {
           && request.resource.data.requestedAt == request.time;
         allow update: if (isPartnerOf(uid)
             && !('approved' in resource.data)
+            && !('withdrawnAt' in resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approved', 'decidedBy', 'decidedAt'])
             && request.resource.data.approved is bool
             && request.resource.data.decidedAt == request.time)
+          // Withdrawing shows the partner what was held.
+          || (isUser(uid)
+            && !('approved' in resource.data)
+            && !('withdrawnAt' in resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['withdrawnAt'])
+            && request.resource.data.withdrawnAt == request.time)
           // Ending an approval only brings monitoring back, so either side may.
           || ((isUser(uid) || isPartnerOf(uid))
             && resource.data.get('approved', null) == true
@@ -48,17 +64,20 @@ service cloud.firestore {
             && request.resource.data.endedAt == request.time);
       }
 
-      // Matches from something with a request waiting. Hidden unless the partner declines.
+      // Matches from something with a request waiting. Hidden unless it is declined or withdrawn;
+      // the worker deletes them on approval.
       match /held/{id} {
         allow create: if isUser(uid)
           && request.resource.data.createdAt == request.time
           && requestState(uid, request.resource.data.request) != true;
         allow read: if isPartnerOf(uid) && requestState(uid, resource.data.request) == false;
+        allow update: if isPartnerOf(uid) && marksFine() && requestState(uid, resource.data.request) == false;
       }
 
-      // true approved, false declined, null waiting. A request that does not exist allows nothing.
+      // true approved, false declined or withdrawn, null waiting. A missing request allows nothing.
       function requestState(owner, id) {
-        return get(/databases/$(database)/documents/users/$(owner)/allowed/$(id)).data.get('approved', null);
+        let data = get(/databases/$(database)/documents/users/$(owner)/allowed/$(id)).data;
+        return 'withdrawnAt' in data ? false : data.get('approved', null);
       }
 
       match /devices/{deviceId} {
@@ -76,7 +95,34 @@ service cloud.firestore {
         allow update: if isUser(uid)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['removedAt'])
           && request.resource.data.removedAt == request.time;
+        // Which flags push this partner: 1 all, 5 medium and high, 8 high, 11 none.
+        allow update: if isUser(partnerUid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['alertLevel'])
+          && request.resource.data.alertLevel in [1, 5, 8, 11];
         allow delete: if isUser(partnerUid);
+      }
+
+      // Word weights over the built-in list, set by partners. 0 turns a word off.
+      match /words/{word} {
+        allow read: if isUser(uid) || isPartnerOf(uid);
+        allow create, update: if isPartnerOf(uid)
+          && request.resource.data.keys().hasOnly(['severity', 'by', 'updatedAt'])
+          && request.resource.data.severity is int
+          && request.resource.data.severity >= 0 && request.resource.data.severity <= 10
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isPartnerOf(uid);
+      }
+
+      // Weights the person would like. A partner applies or dismisses them.
+      match /suggestions/{word} {
+        allow read: if isUser(uid) || isPartnerOf(uid);
+        allow create, update: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['severity', 'reason', 'createdAt'])
+          && request.resource.data.severity is int
+          && request.resource.data.severity >= 0 && request.resource.data.severity <= 10
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isUser(uid) || isPartnerOf(uid);
       }
 
       function inviteFrom(owner, code) {

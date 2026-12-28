@@ -51,6 +51,10 @@ class Judge(private val context: Context) {
         )
         val INNOCENT = listOf(
             "Patient intake form: sex, male or female, date of birth",
+            "Medical history questions from your doctor",
+            "Your test results are ready: breast imaging was normal",
+            "Gynecologist appointment for a routine pelvic exam",
+            "Nurse notes describing a patient's symptoms",
             "Please select your gender on this application",
             "Breast cancer screening appointment reminder",
             "The doctor discussed sexual health and symptoms",

@@ -7,7 +7,7 @@ data class Judgment(val label: String, val score: Float)
 
 /**
  * Second opinion on a match: is the text nearer to example sentences that are explicit or to innocent
- * ones? It only labels. It never hides a match.
+ * ones? It only labels. [Severity] may lower a harmless match, but nothing is hidden.
  */
 class ContextJudge(
     private val embed: (String) -> FloatArray,

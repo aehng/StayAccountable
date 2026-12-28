@@ -4,6 +4,7 @@ const STOPPED = {
   paused: 'paused monitoring',
   access_lost: 'turned off the screen access that monitoring needs',
   signed_out: 'signed out',
+  watch_only: 'stopped monitoring their phone',
   service_stopped: 'stopped the monitoring service',
   notifications_off: 'turned off notifications',
   // Breaks the phone notices only when it starts again.
@@ -22,6 +23,9 @@ export function statusAlert(event, person, deviceName) {
       body: `${event.app}. Reason: ${event.reason || 'none given'}. Open StayAccountable to approve or decline.`,
     };
   }
+  if (event.kind === 'status' && event.status === 'help') {
+    return { title: `${person} is asking for help`, body: event.message || 'Get in touch when you can.' };
+  }
   const what = event.kind === 'status' ? STOPPED[event.status] : undefined;
   if (!what) return null;
   const down = event.from ? `Monitoring was down for ${duration(event.at - event.from)}. ` : '';
@@ -36,8 +40,13 @@ export const detectionAlert = (event, person) => ({
   body: `${severityName(event.severity)} severity, in ${event.app || 'an app'}. Open StayAccountable to review.`,
 });
 
+export const reminderAlert = (request, person) => ({
+  title: `${person} is still waiting for your answer`,
+  body: `They asked to leave ${request.name || 'something'} unread. Open StayAccountable to approve or decline.`,
+});
+
 /** Being quiet is normal in these states. A signed-out person was already reported. */
-export const isExpectedQuiet = (state) => state === 'signed_out' || state === 'shut_down';
+export const isExpectedQuiet = (state) => state === 'signed_out' || state === 'shut_down' || state === 'watch_only';
 
 export const silentAlert = (person, deviceName, since) => ({
   title: `No check-in from ${person}`,

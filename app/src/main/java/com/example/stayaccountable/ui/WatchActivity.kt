@@ -46,7 +46,7 @@ class WatchActivity : Screen() {
             Repo.watchAllowed(owner) { list ->
                 unread.removeAllViews()
                 for (entry in list) {
-                    if (entry.approved == false && entry.id !in held) {
+                    if ((entry.approved == false || entry.withdrawn) && entry.id !in held) {
                         held[entry.id] = emptyList()
                         listen(Repo.watchHeld(owner, entry.id) { held[entry.id] = it; showActivity() })
                     }
@@ -59,10 +59,10 @@ class WatchActivity : Screen() {
                     fun decide(approved: Boolean) {
                         Repo.decideAllowed(owner, entry.id, approved).addOnFailureListener(::failed)
                     }
-                    if (entry.approved == null) {
+                    if (entry.approved == null && !entry.withdrawn) {
                         card.button(R.string.approve, Kind.OUTLINED, 4) { decide(true) }
                         card.button(R.string.decline, Kind.QUIET, 0) { decide(false) }
-                    } else if (entry.approved && !entry.ended) {
+                    } else if (entry.approved == true && !entry.ended) {
                         card.button(R.string.stop_allowing, Kind.QUIET, 0) { Repo.endAllowed(owner, entry.id).addOnFailureListener(::failed) }
                     }
                 }

@@ -33,6 +33,8 @@ import com.stayaccountable.engine.Sites
 import com.stayaccountable.engine.SkipList
 import com.stayaccountable.engine.SkipRequest
 import com.stayaccountable.engine.Trail
+import com.stayaccountable.engine.Severity
+import com.stayaccountable.engine.Word
 import com.stayaccountable.engine.WordList
 
 /**
@@ -43,7 +45,9 @@ import com.stayaccountable.engine.WordList
 class MonitorService : AccessibilityService() {
     private lateinit var thread: HandlerThread
     private lateinit var worker: Handler
-    private lateinit var matcher: Matcher
+    private lateinit var baseWords: List<Word>
+    @Volatile private lateinit var matcher: Matcher
+    private var weights: ListenerRegistration? = null
     private val repeats = RepeatFilter()
     private val judge by lazy { Judge(applicationContext) }
     private val sessions = AppSessions()
@@ -71,7 +75,8 @@ class MonitorService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
-        matcher = Matcher(WordList.parse(assets.open("default.csv").bufferedReader().use { it.readText() }))
+        baseWords = WordList.parse(assets.open("default.csv").bufferedReader().use { it.readText() })
+        matcher = Matcher(baseWords)
         thread = HandlerThread("monitor").apply { start() }
         worker = Handler(thread.looper)
         connected = true
@@ -98,7 +103,7 @@ class MonitorService : AccessibilityService() {
         if (app == packageName || app == SYSTEM_UI) return
         sessions.seen(app, System.currentTimeMillis())?.let(::recordSession)
         Health.alive(this)
-        if (skips.skipsApp(app)) return
+        if (Health.watchOnly(this) || skips.skipsApp(app)) return
         if (onSkippedSite(app, root)) return
         val label = appLabel(app)
         suggestSkip(app, label)
@@ -116,7 +121,10 @@ class MonitorService : AccessibilityService() {
             if (!repeats.allow(word.word, app)) continue
             val detail = describe(word.word, seen)
             judged += "${word.word}:${detail["context"]}:${detail["score"]}"
-            Repo.recordDetection(this, word.word, word.severity, label, detail, skips.holding(app, pages.site(app)))
+            // Harmless context lowers it a level; the list's level is kept alongside.
+            val severity = Severity.inContext(word.severity, detail["context"] as? String)
+            val levels = if (severity == word.severity) detail else detail + ("listed" to word.severity)
+            Repo.recordDetection(this, word.word, severity, label, levels, skips.holding(app, pages.site(app)))
                 ?.addOnFailureListener { Log.w(TAG, "Could not record a detection", it) }
         }
         Tuning.record(this, label, screen, found.map { it.word } + judged, nodes, millis)
@@ -126,10 +134,14 @@ class MonitorService : AccessibilityService() {
         if (uid == approvalsFor) return
         approvals?.remove()
         skips = SkipList(emptyList())
+        weights?.remove()
+        weights = null
+        matcher = Matcher(baseWords)
         approvalsFor = uid
         approvals = Repo.watchAllowed(uid) { list ->
-            skips = SkipList(list.map { SkipRequest(it.id, it.target, it.site, it.approved, it.ended) })
+            skips = SkipList(list.map { SkipRequest(it.id, it.target, it.site, it.approved, it.ended, it.withdrawn) })
         }
+        weights = Repo.watchWords(uid) { matcher = Matcher(WordList.apply(baseWords, it)) }
     }
 
     private fun onSkippedSite(app: String, root: AccessibilityNodeInfo): Boolean {

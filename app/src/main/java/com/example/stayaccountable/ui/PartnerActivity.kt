@@ -2,6 +2,8 @@ package com.example.stayaccountable.ui
 
 import android.content.Intent
 import android.os.Bundle
+import com.example.stayaccountable.monitor.Health
+import android.view.View
 import android.text.InputType
 import android.widget.EditText
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -22,7 +24,7 @@ class PartnerActivity : Screen() {
         column.section(R.string.your_partners)
         val partners = column.group()
         val invite = column.group()
-        column.button(R.string.invite) {
+        val inviteButton = column.button(R.string.invite) {
             Repo.createInvite().addOnSuccessListener { code ->
                 invite.removeAllViews()
                 val card = invite.card()
@@ -34,6 +36,7 @@ class PartnerActivity : Screen() {
                 }
             }.addOnFailureListener(::failed)
         }
+        if (Health.watchOnly(this)) inviteButton.visibility = View.GONE
         listen(
             Repo.watchPartners { people ->
                 partners.removeAllViews()
@@ -84,6 +87,9 @@ class PartnerActivity : Screen() {
                         val card = unread.card(8)
                         card.text(entry.name, com.google.android.material.R.style.TextAppearance_Material3_BodyLarge, 0)
                         card.text(allowedState(entry))
+                        if (entry.approved == null && !entry.withdrawn) {
+                            card.button(R.string.withdraw, Kind.QUIET, 0) { Repo.withdrawRequest(uid, entry.id).addOnFailureListener(::failed) }
+                        }
                         if (entry.approved == true && !entry.ended) {
                             card.button(R.string.stop_skipping, Kind.QUIET, 0) { Repo.endAllowed(uid, entry.id).addOnFailureListener(::failed) }
                         }
@@ -97,7 +103,7 @@ class PartnerActivity : Screen() {
         column.button(R.string.link, Kind.OUTLINED) {
             val entered = code.text.toString().trim().uppercase()
             if (entered.length != 8) return@button toast(getString(R.string.code))
-            Repo.acceptInvite(entered)
+            Repo.acceptInvite(entered, mutual = !Health.watchOnly(this))
                 .addOnSuccessListener { email -> code.text?.clear(); toast(getString(R.string.linked, email)) }
                 .addOnFailureListener(::failed)
         }
