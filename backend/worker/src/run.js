@@ -1,5 +1,5 @@
 import {
-  SILENCE_MS, deletedAlert, detectionAlert, isExpectedQuiet, reminderAlert, removedAlert, returnedAlert, silentAlert, statusAlert,
+  SILENCE_MS, deletedAlert, detectionAlert, digestAlert, isExpectedQuiet, reminderAlert, removedAlert, returnedAlert, silentAlert, statusAlert,
 } from './alerts.js';
 import { Firestore } from './firestore.js';
 import { accessToken } from './google.js';
@@ -17,6 +17,9 @@ const EVENT_PAGE = 200;
 const quarterHour = (now) => Math.floor(now / 60000) % 15 === 0;
 // Flagged words come in bursts; one push covers a burst.
 const DETECTION_COOLDOWN_MS = 5 * 60 * 1000;
+const DIGEST_AFTER_MS = 24 * 60 * 60 * 1000;
+// What a partner is told unless they choose otherwise: 0 right away, 1 daily summary, 2 never.
+const ALERT_DEFAULTS = { high: 0, medium: 1, low: 2, breaks: 0 };
 // An unanswered request is kept for good, so it is only looked at this often: every look costs reads.
 const REQUEST_CHECK_MS = 60 * 60 * 1000;
 // Reminders for an unanswered skip request: the same day, the next day, then 3 days after that.
@@ -26,11 +29,11 @@ const REMIND_AFTER_MS = [4, 24, 96].map((hours) => hours * 60 * 60 * 1000);
 export async function run(env, { fetch: fetcher = (...args) => fetch(...args), now = Date.now() } = {}) {
   let used = 0;
   const counted = (...args) => { used += 1; return fetcher(...args); };
-  const context = { env, fetch: counted, now, db: new Firestore(env, counted), room: () => REQUEST_BUDGET - used >= ALERT_COST };
+  const context = { env, fetch: counted, now, pushed: 0, db: new Firestore(env, counted), room: () => REQUEST_BUDGET - used >= ALERT_COST };
 
   // One failing part must not stop the others.
   const failures = [];
-  for (const part of [announceRemovals, deleteAccounts, announceEvents, followRequests, announceSilence, announceReturns, expireRecords]) {
+  for (const part of [announceRemovals, deleteAccounts, announceEvents, followRequests, sendDigests, announceSilence, announceReturns, expireRecords]) {
     try {
       if (context.room()) await part(context);
     } catch (error) {
@@ -65,13 +68,45 @@ async function pushTo({ env, fetch: fetcher, db }, uid, { title, body }) {
   return delivered;
 }
 
-async function notifyPartners(context, owner, message, wants = () => true) {
+/** With a [kind] each partner's choice for it applies: now, in their daily summary, or not at all. */
+async function notifyPartners(context, owner, message, kind, cooling = false) {
   let delivered = true;
+  const later = [];
   for (const partner of await context.db.list(`users/${owner}/partners`)) {
-    if (partner.data.removedAt || !wants(partner.data)) continue;
-    if (!(await pushTo(context, partner.id, message))) delivered = false;
+    if (partner.data.removedAt) continue;
+    const choice = kind ? partner.data.alerts?.[kind] ?? ALERT_DEFAULTS[kind] : 0;
+    if (choice === 1) later.push(partner.id);
+    else if (choice === 0 && !cooling) {
+      context.pushed += 1;
+      if (!(await pushTo(context, partner.id, message))) delivered = false;
+    }
   }
+  // Saved last: a retry of a failed push must not count the same thing twice.
+  if (delivered) for (const partner of later) await saveForSummary(context, owner, partner, kind);
   return delivered;
+}
+
+async function saveForSummary({ db, now }, owner, partner, kind) {
+  const path = `digests/${owner}_${partner}`;
+  const saved = await db.get(path);
+  if (!saved) await db.set(path, { uid: owner, partner, dueAt: new Date(now + DIGEST_AFTER_MS), [kind]: 1 });
+  else await db.commit([db.add(path, { [kind]: 1 })]);
+}
+
+async function sendDigests(context) {
+  const { db, now } = context;
+  if (!quarterHour(now)) return;
+  const due = await db.query({ collection: 'digests', where: [['dueAt', 'LESS_THAN_OR_EQUAL', new Date(now)]], orderBy: 'dueAt', limit: 5 });
+  for (const digest of due) {
+    if (!context.room()) return;
+    const { uid, partner } = digest.data;
+    const link = await db.get(`users/${uid}/partners/${partner}`);
+    if (link && !link.removedAt) {
+      const person = nameOf(await db.get(`users/${uid}`));
+      if (!(await pushTo(context, partner, digestAlert(digest.data, person)))) continue;
+    }
+    await db.commit([db.remove(digest.path)]);
+  }
 }
 
 async function announceRemovals(context) {
@@ -102,9 +137,10 @@ async function deleteAccounts(context) {
     await under('watching'), await under('pushTokens'),
   ];
   const reminders = await db.query({ collection: 'reminders', where: [['uid', 'EQUAL', uid]] });
+  const digests = await db.query({ collection: 'digests', where: [['uid', 'EQUAL', uid]] });
   const invites = await db.query({ collection: 'invites', where: [['ownerUid', 'EQUAL', uid]] });
   const paths = [
-    ...[stats, words, suggestions, events, usage, held, allowed, devices, partners, watching, tokens, invites, reminders].flat().map((d) => d.path),
+    ...[stats, words, suggestions, events, usage, held, allowed, devices, partners, watching, tokens, invites, reminders, digests].flat().map((d) => d.path),
     ...partners.map((p) => `users/${p.id}/watching/${uid}`),
     ...watching.map((w) => `users/${w.id}/partners/${uid}`),
     ...devices.map((d) => `quiet/${uid}_${d.id}`),
@@ -159,7 +195,9 @@ async function announceEvents(context) {
     } else if (statusAlert(event.data, '', '')) {
       const person = nameOf(await db.get(`users/${uid}`));
       const device = await db.get(`users/${uid}/devices/${event.data.deviceId}`);
-      if (!(await notifyPartners(context, uid, statusAlert(event.data, person, device?.name || 'a device')))) break;
+      // Requests and calls for help always get through.
+      const kind = ['help', 'allow_requested'].includes(event.data.status) ? undefined : 'breaks';
+      if (!(await notifyPartners(context, uid, statusAlert(event.data, person, device?.name || 'a device'), kind))) break;
       if (event.data.status === 'allow_requested' && event.data.request) {
         await db.set(`reminders/${uid}_${event.data.request}`, { uid, request: event.data.request, askedAt: new Date(now), checkAt: new Date(now), sent: 0 });
       }
@@ -174,18 +212,15 @@ async function announceEvents(context) {
 /** False means try this event again later. */
 async function announceDetection(context, uid, detection) {
   const { db, now } = context;
-  const last = await db.get(`pushes/${uid}`);
-  if (last && now - last.detectionAt < DETECTION_COOLDOWN_MS) return true;
+  const severity = detection.severity ?? 10;
+  const kind = severity >= 8 ? 'high' : severity >= 5 ? 'medium' : 'low';
   const person = nameOf(await db.get(`users/${uid}`));
-  // A flag below every partner's level must not start the cooldown and swallow a worse one.
-  let wanted = false;
-  const wants = (partner) => {
-    const yes = (detection.severity ?? 10) >= (partner.alertLevel ?? 1);
-    wanted ||= yes;
-    return yes;
-  };
-  if (!(await notifyPartners(context, uid, detectionAlert(detection, person), wants))) return false;
-  if (wanted) await db.set(`pushes/${uid}`, { detectionAt: new Date(now) });
+  // A burst is one push; summaries count every flag, so only immediate ones cool down.
+  const last = await db.get(`pushes/${uid}`);
+  const cooling = last && now - last[`${kind}At`] < DETECTION_COOLDOWN_MS;
+  const before = context.pushed;
+  if (!(await notifyPartners(context, uid, detectionAlert(detection, person), kind, cooling))) return false;
+  if (context.pushed > before) await db.set(`pushes/${uid}`, { ...last, [`${kind}At`]: new Date(now) });
   return true;
 }
 
@@ -243,7 +278,7 @@ async function announceSilence(context) {
     if (!isExpectedQuiet(device.data.state)) {
       const person = nameOf(await db.get(`users/${uid}`));
       const message = silentAlert(person, device.data.name || 'A device', device.data.lastSeen);
-      if (!(await notifyPartners(context, uid, message))) continue;
+      if (!(await notifyPartners(context, uid, message, 'breaks'))) continue;
       writes.push(db.replace(`quiet/${uid}_${device.id}`, { uid, deviceId: device.id, lastSeen: device.data.lastSeen }));
       writes.push(breakEvent(db, uid, 'no_check_in', device.id, device.data.lastSeen, now));
     }
@@ -264,7 +299,7 @@ async function announceReturns(context) {
     if (device) {
       const person = nameOf(await db.get(`users/${entry.data.uid}`));
       const message = returnedAlert(person, device.data.name || 'A device');
-      if (!(await notifyPartners(context, entry.data.uid, message))) continue;
+      if (!(await notifyPartners(context, entry.data.uid, message, 'breaks'))) continue;
     }
     const writes = [db.remove(entry.path)];
     if (device) writes.push(breakEvent(db, entry.data.uid, 'checking_in', entry.data.deviceId, entry.data.lastSeen, device.data.lastSeen.getTime()));

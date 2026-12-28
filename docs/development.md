@@ -56,7 +56,7 @@ Each line is expected label, model label, score and milliseconds. Detection even
 `users/{uid}/held/{id}`: a detection plus `request`. Written instead of an event while that request is waiting. A partner can read it only if the request was declined or withdrawn. The worker deletes it on approval.
 `users/{uid}/words/{word}`: `severity` 0 to 10 (0 is off), `by`, `updatedAt`, written by partners. `users/{uid}/suggestions/{word}`: `severity`, `reason`, `createdAt` from the owner.
 On a detection, `severity` is after context; `listed` is the list's level when it was lowered. Partners may add `fineAt`, `fineBy`.
-`partners/{partnerUid}.alertLevel`: 1, 5, 8 or 11 (none), set by that partner. `returnCode`: an invite the partner made so the link goes both ways.
+`partners/{partnerUid}.alerts`: `high`, `medium`, `low`, `breaks`, each 0 (right away), 1 (daily summary, collected in `digests/` by the worker) or 2 (never), set by that partner. Default 0, 1, 2, 0. `returnCode`: an invite the partner made so the link goes both ways.
 `users/{uid}.phone`: optional, for partners to call or text. `status` events `help` (with `message`) and `watch_only`.
 `users/{uid}/stats/{day}`: `high`, `medium`, `low`, `breaks`, `breakMinutes`, `appMinutes`, in UTC days, written by the worker as it deletes records (`worker/src/retention.js`). `partners/{partnerUid}.seenAt` drives it. `plans/{uid}.keepHistory` (set in the Firebase console) keeps everything.
 `users/{uid}/usage`: `app`, `from`, `to`. A long stretch is written every 10 minutes.
@@ -91,3 +91,9 @@ Everything here fits the free plans: Firebase Spark for sign-in, data and push d
 ### Free plan limits to know
 - One run may make 50 outgoing requests, so a large backlog is sent over several minutes.
 - A run gets 10 ms of CPU time (waiting does not count). Check `wrangler tail` or the dashboard if alerts stop.
+
+## Screens
+
+The app's tabs are `MainActivity`; a watched person is `PersonActivity`; this phone's own pages are `PhoneActivity`. The web partner screens are `backend/web/app.js` and follow them. "Missing" is one constant in each (`ui/Style.kt`, `app.js`), and its colours are the `missing_*` values in `colors.xml` and `--missing-*` in `style.css`. The week chart's rules are `engine/.../Timeline.kt` and `backend/web/timeline.js`, with matching tests.
+
+To check the web against local emulators, serve `backend/web` with a copy of `/__/firebase/init.json` and open it on `localhost` with `?emulator` (auth 9199, Firestore 8180).

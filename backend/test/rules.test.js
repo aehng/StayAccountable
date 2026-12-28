@@ -171,13 +171,15 @@ test('a decided request cannot be withdrawn', async () => {
   await assertFails(updateDoc(allowed('sam'), { withdrawnAt: serverTimestamp() }));
 });
 
-test('only the partner sets their alert level', async () => {
+test('only the partner sets what notifies them', async () => {
   await linkPartner();
   const link = (uid) => doc(db(uid), 'users/sam/partners/pat');
-  await assertFails(updateDoc(link('sam'), { alertLevel: 11 }));
-  await assertFails(updateDoc(link('pat'), { alertLevel: 'none' }));
-  await assertFails(updateDoc(link('pat'), { alertLevel: 8, code: 'x' }));
-  await assertSucceeds(updateDoc(link('pat'), { alertLevel: 8 }));
+  const alerts = { high: 0, medium: 1, low: 2, breaks: 0 };
+  await assertFails(updateDoc(link('sam'), { alerts }));
+  await assertFails(updateDoc(link('pat'), { alerts: { ...alerts, high: 3 } }));
+  await assertFails(updateDoc(link('pat'), { alerts: { high: 0 } }));
+  await assertFails(updateDoc(link('pat'), { alerts, code: 'x' }));
+  await assertSucceeds(updateDoc(link('pat'), { alerts }));
 });
 
 test('word weights are set by partners; the person can only suggest', async () => {

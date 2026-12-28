@@ -2,37 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>StayAccountable</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icon-180.png">
-  <meta name="theme-color" content="#3A4A9F">
-  <style>
-    body { font: 16px/1.4 system-ui, sans-serif; max-width: 30rem; margin: 0 auto; padding: 1rem; }
-    input, button { font: inherit; min-height: 44px; width: 100%; box-sizing: border-box; margin-top: .5rem; }
-    section { margin-top: 1.5rem; }
-    [hidden] { display: none; }
-  </style>
+  <meta name="theme-color" content="#1D5C8C">
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <h1>StayAccountable</h1>
-  <p>For holding a partner accountable. Nothing is recorded from this browser.</p>
-  <section id="install" hidden><h2>Add to your home screen (suggested)</h2><p></p><ol></ol></section>
-  <form id="signin" hidden>
-    <input id="email" type="email" placeholder="Email" autocomplete="username" required>
-    <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
-    <button>Sign in</button>
-    <button type="button" id="google">Continue with Google</button>
-  </form>
-  <section id="home" hidden>
-    <p id="who"></p>
-    <button id="notify">Turn on notifications</button>
-    <h2>Link to your partner</h2>
-    <input id="code" maxlength="8" placeholder="Their 8-character code" autocapitalize="characters">
-    <button id="link">Link</button>
-    <ul id="people"></ul>
-    <button id="signout">Sign out</button>
-  </section>
+  <main id="page"></main>
+  <nav id="tabs" hidden></nav>
   <p id="message" role="status"></p>
   <script type="module" src="/app.js"></script>
 </body>

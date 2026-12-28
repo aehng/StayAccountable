@@ -31,9 +31,8 @@
             </intent-filter>
         </activity>
         <activity android:name=".ui.SignInActivity" />
-        <activity android:name=".ui.PartnerActivity" />
-        <activity android:name=".ui.WatchActivity" />
-        <activity android:name=".ui.AccountActivity" />
+        <activity android:name=".ui.PhoneActivity" />
+        <activity android:name=".ui.PersonActivity" />
 
         <!-- Partner alerts, sent by the worker in backend/worker. -->
         <service

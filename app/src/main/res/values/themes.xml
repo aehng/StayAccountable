@@ -1,6 +1,7 @@
 <resources>
-    <style name="Theme.StayAccountable" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.StayAccountable" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
+        <item name="colorOutline">@color/outline</item>
         <item name="colorOnPrimary">@color/on_primary</item>
         <item name="android:colorBackground">@color/surface</item>
         <item name="colorSurface">@color/surface</item>

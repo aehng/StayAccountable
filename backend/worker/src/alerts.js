@@ -45,6 +45,13 @@ export const reminderAlert = (request, person) => ({
   body: `They asked to leave ${request.name || 'something'} unread. Open StayAccountable to approve or decline.`,
 });
 
+/** One notification for everything saved up since yesterday. */
+export function digestAlert(counts, person) {
+  const part = (n, one) => (n ? `${n} ${one}${n === 1 ? '' : 's'}` : null);
+  const parts = [part(counts.high, 'high flag'), part(counts.medium, 'medium flag'), part(counts.low, 'low flag'), part(counts.breaks, 'Missing spell')];
+  return { title: `${person}: daily summary`, body: `${parts.filter(Boolean).join(', ')}. Open StayAccountable to review.` };
+}
+
 /** Being quiet is normal in these states. A signed-out person was already reported. */
 export const isExpectedQuiet = (state) => state === 'signed_out' || state === 'shut_down' || state === 'watch_only';
 

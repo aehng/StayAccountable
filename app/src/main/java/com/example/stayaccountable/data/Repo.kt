@@ -24,6 +24,7 @@ import java.util.UUID
 data class Event(
     val kind: String, val word: String, val severity: Int, val app: String, val status: String, val at: Long,
     val snippet: String = "", val where: String = "", val context: String = "",
+    val id: String = "", val from: Long? = null, val listed: Int? = null, val fine: Boolean = false, val held: Boolean = false,
 )
 
 /** A request to leave [target] unread. [approved] is null until a partner decides. */
@@ -33,6 +34,11 @@ data class Allowed(
 ) {
     val active get() = !withdrawn && (approved == null || (approved && !ended))
 }
+
+data class Suggestion(val word: String, val severity: Int, val reason: String)
+
+/** The alert choices a partner starts with: 0 right away, 1 daily summary, 2 never. The worker shares them. */
+val ALERT_DEFAULTS = mapOf("high" to 0, "medium" to 1, "low" to 2, "breaks" to 0)
 
 data class Usage(val app: String, val from: Long, val to: Long)
 
@@ -158,7 +164,7 @@ object Repo {
         )
 
     fun watchUsage(owner: String, onChange: (List<Usage>) -> Unit): ListenerRegistration =
-        userDoc(owner).collection("usage").orderBy("from", Query.Direction.DESCENDING).limit(30)
+        userDoc(owner).collection("usage").orderBy("from", Query.Direction.DESCENDING).limit(60)
             .addSnapshotListener { snapshot, _ ->
                 snapshot?.let { s ->
                     onChange(s.documents.map { Usage(it.getString("app").orEmpty(), it.getLong("from") ?: 0, it.getLong("to") ?: 0) })
@@ -222,8 +228,26 @@ object Repo {
     fun dismissSuggestion(owner: String, word: String) = userDoc(owner).collection("suggestions").document(word).delete()
 
     /** A partner says a flag was fine. The record keeps it. */
-    fun markFine(owner: String, id: String) = userDoc(owner).collection("events").document(id)
+    fun markFine(owner: String, event: Event) = userDoc(owner).collection(if (event.held) "held" else "events").document(event.id)
         .update(mapOf("fineAt" to FieldValue.serverTimestamp(), "fineBy" to uid))
+
+    /** Their name and, if they added one, the number to call or text. */
+    fun watchProfile(owner: String, onChange: (name: String, phone: String) -> Unit): ListenerRegistration =
+        userDoc(owner).addSnapshotListener { doc, _ -> doc?.let { onChange(it.getString("name").orEmpty(), it.getString("phone").orEmpty()) } }
+
+    /** My own choices about [owner]'s alerts. */
+    fun watchMyAlerts(owner: String, onChange: (Map<String, Int>) -> Unit): ListenerRegistration =
+        userDoc(owner).collection("partners").document(uid.orEmpty()).addSnapshotListener { doc, _ ->
+            val saved = doc?.get("alerts") as? Map<*, *>
+            onChange(ALERT_DEFAULTS.mapValues { (kind, fallback) -> (saved?.get(kind) as? Number)?.toInt() ?: fallback })
+        }
+
+    fun watchSuggestions(owner: String, onChange: (List<Suggestion>) -> Unit): ListenerRegistration =
+        userDoc(owner).collection("suggestions").addSnapshotListener { snapshot, _ ->
+            snapshot?.let { s ->
+                onChange(s.documents.map { Suggestion(it.id, it.getLong("severity")?.toInt() ?: 0, it.getString("reason").orEmpty()) })
+            }
+        }
 
     /** Notes that this partner looked, at most once a day. The record's 14 days start from it. */
     fun markSeen(context: Context, owner: String) {
@@ -234,8 +258,9 @@ object Repo {
             .addOnSuccessListener { prefs.edit().putLong(owner, now).apply() }
     }
 
-    fun setAlertLevel(owner: String, level: Int) =
-        userDoc(owner).collection("partners").document(uid.orEmpty()).update("alertLevel", level)
+    /** What notifies me about [owner]: per kind, 0 right away, 1 daily summary, 2 never. */
+    fun setAlerts(owner: String, alerts: Map<String, Int>) =
+        userDoc(owner).collection("partners").document(uid.orEmpty()).update("alerts", alerts)
 
     /** Shown to partners so they can call or text. Blank removes it. */
     fun setPhone(number: String) = me()?.set(mapOf("phone" to number.trim()), SetOptions.merge())
@@ -265,7 +290,7 @@ object Repo {
         )
 
     fun watchEvents(owner: String, onChange: (List<Event>) -> Unit): ListenerRegistration =
-        userDoc(owner).collection("events").orderBy("at", Query.Direction.DESCENDING).limit(100)
+        userDoc(owner).collection("events").orderBy("at", Query.Direction.DESCENDING).limit(200)
             .addSnapshotListener { snapshot, _ -> snapshot?.let { s -> onChange(s.documents.map(::toEvent)) } }
 
     private fun toEvent(doc: DocumentSnapshot) = Event(
@@ -278,6 +303,11 @@ object Repo {
         snippet = doc.getString("snippet").orEmpty(),
         where = doc.getString("where").orEmpty(),
         context = doc.getString("context").orEmpty(),
+        id = doc.id,
+        from = doc.getLong("from"),
+        listed = doc.getLong("listed")?.toInt(),
+        fine = doc.contains("fineAt"),
+        held = doc.reference.parent.id == "held",
     )
 
     fun watchDevices(owner: String, onChange: (List<Device>) -> Unit): ListenerRegistration =

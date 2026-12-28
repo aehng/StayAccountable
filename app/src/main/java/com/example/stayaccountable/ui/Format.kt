@@ -1,24 +1,55 @@
 package com.example.stayaccountable.ui
 
-import com.example.stayaccountable.R
-import android.content.Context
-import com.example.stayaccountable.data.Allowed
 import android.text.format.DateUtils
-import com.example.stayaccountable.data.Event
+import com.example.stayaccountable.data.Allowed
+import java.text.DateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.text.SimpleDateFormat
 
 fun ago(time: Long): CharSequence =
     DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
 
-fun severityLabel(severity: Int) = when {
-    severity >= 8 -> "High"
-    severity >= 5 -> "Medium"
-    else -> "Low"
+fun clock(time: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(time))
+
+private fun midnight(time: Long) = Calendar.getInstance().apply {
+    timeInMillis = time
+    set(Calendar.HOUR_OF_DAY, 0)
+    set(Calendar.MINUTE, 0)
+    set(Calendar.SECOND, 0)
+    set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+/** "Today", "Yesterday", a weekday within the week, otherwise the date. */
+fun dayName(time: Long): String {
+    val days = Math.round((midnight(System.currentTimeMillis()) - midnight(time)) / 86_400_000.0)
+    return when {
+        days <= 0L -> "Today"
+        days == 1L -> "Yesterday"
+        days < 7L -> SimpleDateFormat("EEEE", Locale.getDefault()).format(Date(time))
+        else -> DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(time))
+    }
 }
+
+fun whenText(time: Long) = "${dayName(time)} at ${clock(time)}"
+
+fun duration(millis: Long): String {
+    val minutes = (millis / 60_000).coerceAtLeast(1)
+    return when {
+        minutes < 60 -> "$minutes min"
+        minutes < 48 * 60 -> "${minutes / 60} h ${minutes % 60} min"
+        else -> "${minutes / (24 * 60)} days"
+    }
+}
+
+/** A name to show for someone: their Google name, or the start of their email. */
+fun personName(email: String, name: String = "") =
+    name.takeIf { it.isNotBlank() && '@' !in it } ?: email.substringBefore('@').replaceFirstChar(Char::uppercase)
 
 fun statusLabel(status: String) = when (status) {
     "monitoring", "ok" -> "Monitoring is on"
-    "help" -> "Asked for help"
-    "paused" -> "Paused monitoring"
+    "paused" -> "Monitoring was paused"
     "access_lost" -> "Screen access was turned off"
     "service_stopped" -> "Monitoring service stopped"
     "notifications_off" -> "Notifications were turned off"
@@ -29,21 +60,24 @@ fun statusLabel(status: String) = when (status) {
     "phone_off" -> "Phone was off"
     "reinstalled" -> "App was reinstalled"
     "no_check_in" -> "Stopped checking in"
-    "checking_in" -> "Checking in again"
+    "checking_in" -> "Stopped checking in, then came back"
+    "watch_only" -> "Monitoring was turned off"
+    "help" -> "Asked for help"
     else -> status
 }
 
-fun eventTitle(event: Event) = when (event.kind) {
-    "detection" -> "${severityLabel(event.severity)} word in ${event.app}"
-    else -> statusLabel(event.status)
+fun requestState(entry: Allowed, partnerView: Boolean): String = when {
+    entry.withdrawn -> "Withdrawn: screen is read. Held words are in the record."
+    entry.approved == null && partnerView -> "Waiting for you. Anything found there is held back until you answer."
+    entry.approved == null -> "Waiting, as long as it takes. Words found there are held back."
+    entry.approved == false -> "Declined: screen is read. Held words are in the record."
+    entry.ended -> "Approval ended: screen is read."
+    else -> "Approved: screen not read. Held words deleted."
 }
 
-fun Context.allowedState(entry: Allowed): String = getString(
-    when {
-        entry.withdrawn -> R.string.allowed_withdrawn
-        entry.approved == null -> R.string.allowed_waiting
-        !entry.approved -> R.string.allowed_no
-        entry.ended -> R.string.allowed_ended
-        else -> R.string.allowed_yes
-    },
-)
+/** Keeps what is typed, so a redraw can put it back. */
+fun onText(changed: (String) -> Unit) = object : android.text.TextWatcher {
+    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+    override fun afterTextChanged(s: android.text.Editable?) = changed(s.toString())
+}

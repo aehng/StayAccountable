@@ -65,10 +65,10 @@ test('a burst of flagged words is one push, and a later one is another', async (
   await pair('ki');
   await device('ki', Date.now());
   const start = Date.now() - 30e3;
-  for (let i = 0; i < 4; i++) await event('ki', `e${i}`, { kind: 'detection', severity: 5, app: 'Chrome' }, start + i);
+  for (let i = 0; i < 4; i++) await event('ki', `e${i}`, { kind: 'detection', severity: 8, app: 'Chrome' }, start + i);
   await sweep();
   assert.equal(sent.length, 1);
-  await event('ki', 'e9', { kind: 'detection', severity: 5, app: 'Chrome' });
+  await event('ki', 'e9', { kind: 'detection', severity: 8, app: 'Chrome' });
   await sweep(Date.now() + 6 * 60e3);
   assert.equal(sent.length, 2);
 });
@@ -289,16 +289,37 @@ test('a declined or withdrawn request keeps what was held and is not chased', as
   assert.equal((await db.list('reminders')).length, 0);
 });
 
-test('each partner is only alerted at their chosen level', async () => {
+const prefs = (uid, alerts) => db.set(`users/${uid}/partners/${uid}-pat`, { alerts });
+
+test('each kind is pushed, saved for a daily summary or dropped, as the partner chose', async () => {
   await pair('vi');
-  await db.set('users/vi/partners/vi-pat', { alertLevel: 8 });
-  await device('vi', Date.now());
-  const start = Date.now() - 30e3;
-  await event('vi', 'low', { kind: 'detection', severity: 3, app: 'Chrome' }, start);
-  await event('vi', 'high', { kind: 'detection', severity: 9, app: 'Chrome' }, start + 1);
-  await sweep();
+  await prefs('vi', { high: 2, medium: 0, low: 1, breaks: 1 });
+  const start = quarter(Date.now());
+  await device('vi', start + 40 * H);
+  await event('vi', 'h', { kind: 'detection', severity: 9, app: 'Chrome' }, start - 40e3);
+  await event('vi', 'l', { kind: 'detection', severity: 2, app: 'Chrome' }, start - 30e3);
+  await event('vi', 'b', { kind: 'status', status: 'access_lost', at: start }, start - 20e3);
+  await sweep(start);
+  assert.equal(sent.length, 0);
+  await sweep(start + 23 * H);
+  assert.equal(sent.length, 0);
+  await sweep(start + 25 * H);
+  assert.deepEqual(sent, ['vi-token: vi: daily summary']);
+  assert.match(bodies[0], /1 low flag, 1 Missing spell/);
+  await sweep(start + 50 * H);
   assert.equal(sent.length, 1);
-  assert.ok(bodies[0].includes('High'));
+});
+
+test('with no choice made, high flags and breaks are immediate, medium waits and low is quiet', async () => {
+  await pair('wi');
+  const start = quarter(Date.now());
+  await device('wi', start + 40 * H);
+  await event('wi', 'l', { kind: 'detection', severity: 2, app: 'Chrome' }, start - 40e3);
+  await event('wi', 'm', { kind: 'detection', severity: 5, app: 'Chrome' }, start - 30e3);
+  await sweep(start);
+  assert.equal(sent.length, 0);
+  await sweep(start + 25 * H);
+  assert.match(bodies[0], /^1 medium flag\./);
 });
 
 test('asking for help is pushed to the partner with the message', async () => {

@@ -19,7 +19,7 @@ import com.example.stayaccountable.App
 import com.example.stayaccountable.R
 import com.example.stayaccountable.data.Repo
 import com.example.stayaccountable.ui.MainActivity
-import com.example.stayaccountable.ui.PartnerActivity
+import com.example.stayaccountable.ui.PhoneActivity
 import com.google.firebase.firestore.ListenerRegistration
 import com.stayaccountable.engine.AppSession
 import com.stayaccountable.engine.AppSessions
@@ -159,12 +159,13 @@ class MonitorService : AccessibilityService() {
         if (!Finance.looksLike(name) && (site != null || !Finance.looksLike(app))) return
         if (skips.holding(app, site) != null || (site == null && !SensitiveApps.mayBeRequested(app))) return
         val seen = getSharedPreferences("suggested", MODE_PRIVATE)
-        if (seen.getBoolean(target, false)) return
-        seen.edit().putBoolean(target, true).apply()
-        val ask = Intent(this, PartnerActivity::class.java)
-            .putExtra(PartnerActivity.SUGGEST_TARGET, target)
-            .putExtra(PartnerActivity.SUGGEST_NAME, name)
-            .putExtra(PartnerActivity.SUGGEST_SITE, site != null)
+        if (seen.contains(target)) return
+        // Kept so the skip screen can offer it too, until it is asked for or dismissed.
+        seen.edit().putString(target, "${if (site != null) "site" else "app"}|$name").apply()
+        val ask = Intent(this, PhoneActivity::class.java)
+            .putExtra(PhoneActivity.SUGGEST_TARGET, target)
+            .putExtra(PhoneActivity.SUGGEST_NAME, name)
+            .putExtra(PhoneActivity.SUGGEST_SITE, site != null)
         if (!Health.notificationsOn(this)) return
         try {
             NotificationManagerCompat.from(this).notify(

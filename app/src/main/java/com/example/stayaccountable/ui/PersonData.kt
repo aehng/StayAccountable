@@ -1,0 +1,75 @@
+package com.example.stayaccountable.ui
+
+import com.example.stayaccountable.data.Allowed
+import com.example.stayaccountable.data.Device
+import com.example.stayaccountable.data.Event
+import com.example.stayaccountable.data.Person
+import com.example.stayaccountable.data.Repo
+import com.example.stayaccountable.data.Suggestion
+import com.example.stayaccountable.data.Usage
+import com.google.firebase.firestore.ListenerRegistration
+import com.stayaccountable.engine.Break
+import com.stayaccountable.engine.Moment
+import com.stayaccountable.engine.Timeline
+
+/** Everything a partner can see about one person, kept live while a screen shows it. */
+class PersonData(val person: Person, private val changed: () -> Unit) {
+    private var profileName = ""
+    var phone = ""
+        private set
+    private var events: List<Event> = emptyList()
+    private val held = mutableMapOf<String, List<Event>>()
+    var devices: List<Device> = emptyList()
+        private set
+    var allowed: List<Allowed> = emptyList()
+        private set
+    var usage: List<Usage> = emptyList()
+        private set
+    var words: Map<String, Int> = emptyMap()
+        private set
+    var suggestions: List<Suggestion> = emptyList()
+        private set
+    private val listeners = mutableListOf<ListenerRegistration>()
+
+    val uid get() = person.uid
+    val name get() = personName(person.email, profileName)
+
+    /** The record, plus whatever was held under requests since declined or withdrawn. Newest first. */
+    val record get() = (events + held.values.flatten()).sortedByDescending { it.at }
+
+    val moments get() = record.map {
+        Moment(it.id, it.at, it.severity.takeIf { _ -> it.kind == "detection" }, it.status, it.from)
+    }
+
+    val breaks: List<Break> get() = Timeline.breaks(moments)
+
+    /** The spell without monitoring that is still going on, if any. */
+    val missingNow: Break? get() = breaks.lastOrNull { it.end == null }
+
+    val waiting get() = allowed.filter { it.approved == null && !it.withdrawn }
+
+    fun start() {
+        listeners += Repo.watchProfile(uid) { name, number -> profileName = name; phone = number; changed() }
+        listeners += Repo.watchEvents(uid) { events = it; changed() }
+        listeners += Repo.watchDevices(uid) { devices = it; changed() }
+        listeners += Repo.watchUsage(uid) { usage = it; changed() }
+        listeners += Repo.watchWords(uid) { words = it; changed() }
+        listeners += Repo.watchSuggestions(uid) { suggestions = it; changed() }
+        listeners += Repo.watchAllowed(uid) { list ->
+            allowed = list
+            for (entry in list) {
+                if ((entry.approved == false || entry.withdrawn) && entry.id !in held) {
+                    held[entry.id] = emptyList()
+                    listeners += Repo.watchHeld(uid, entry.id) { held[entry.id] = it; changed() }
+                }
+            }
+            changed()
+        }
+    }
+
+    fun stop() {
+        listeners.forEach { it.remove() }
+        listeners.clear()
+        held.clear()
+    }
+}

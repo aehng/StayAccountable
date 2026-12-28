@@ -1,0 +1,57 @@
+/* The Blue palette from the approved mockup. A missing spell's look is in the --missing values. */
+:root {
+  --blue: #1D5C8C; --surface: #F4F7F9; --card: #fff; --text: #14201E; --muted: #4E5D5A; --outline: #A8C0D2;
+  --selected: #DCEBF6; --covered: #4C8CBB; --red: #E10600; --amber: #F0A030; --ask-tint: #FBE3BD; --ask-text: #6B3A00;
+  --low: #E4E9EC; --low-text: #33404C;
+  --missing-fill: #B9C0C6; --missing-card: #E3E6E9; --missing-chip: #D9DDE1; --missing-edge: #E10600;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface); color: var(--text); font: 15px/1.4 Figtree, system-ui, sans-serif; }
+main { max-width: 32rem; margin: 0 auto; padding: 16px 20px 96px; display: flex; flex-direction: column; gap: 10px; }
+h1 { font-size: 28px; margin: 4px 0; letter-spacing: -0.02em; }
+h2 { font-size: 17px; margin: 14px 0 0; }
+p { margin: 0; }
+.muted { color: var(--muted); font-size: 14px; }
+.card { background: var(--card); border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.card.missing { background: var(--missing-card); border: 3px solid var(--missing-edge); }
+.row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; text-align: left; background: var(--card); border: 0; border-radius: 16px; color: inherit; font: inherit; }
+.row span.words { flex: 1; display: flex; flex-direction: column; }
+.row.highlight { outline: 3px solid var(--covered); }
+button, input, select { font: inherit; }
+button { cursor: pointer; }
+.button { min-height: 50px; border-radius: 25px; border: 1px solid var(--blue); background: var(--blue); color: #fff; font-weight: 600; width: 100%; }
+.button.outlined { background: var(--card); color: var(--blue); border-color: var(--outline); }
+.button.quiet, .back { background: none; border: 0; color: var(--blue); font-weight: 600; }
+.back { align-self: flex-start; min-height: 44px; padding: 0; }
+input { min-height: 48px; width: 100%; padding: 0 12px; border: 1px solid var(--outline); border-radius: 12px; background: var(--card); color: inherit; }
+.choices { display: flex; gap: 6px; }
+.choices button { flex: 1; min-height: 44px; border-radius: 12px; border: 1px solid var(--outline); background: var(--card); color: inherit; font-weight: 600; font-size: 13px; }
+.choices button[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.tag { min-width: 68px; text-align: center; border-radius: 8px; padding: 3px 8px; font-size: 12px; font-weight: 700; }
+.tag.high { background: var(--red); color: #fff; }
+.tag.medium, .tag.ask { background: var(--ask-tint); color: var(--ask-text); }
+.tag.low { background: var(--low); color: var(--low-text); }
+.tag.gap { background: var(--missing-chip); color: var(--red); border: 2.5px solid var(--missing-edge); }
+.level { min-width: 96px; min-height: 44px; border-radius: 12px; border: 1px solid var(--outline); font-weight: 700; background: var(--card); color: var(--muted); }
+.level.l1 { background: var(--low); color: var(--low-text); }
+.level.l2 { background: var(--ask-tint); color: var(--ask-text); }
+.level.l3 { background: var(--red); color: #fff; }
+.word { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.day { display: flex; align-items: center; gap: 8px; }
+.day > span:first-child { width: 40px; font-size: 13px; color: var(--muted); }
+.bar { position: relative; flex: 1; height: 24px; border-radius: 5px; background: var(--covered); overflow: hidden; }
+.bar button { position: absolute; top: 0; bottom: 0; padding: 0; border: 0; min-width: 7px; }
+.spell { background: var(--missing-fill); box-shadow: inset 0 0 0 3px var(--missing-edge); }
+.dot { width: 24px; margin-left: -12px; background: none; }
+.dot::after { content: ""; display: block; width: 10px; height: 10px; margin: auto; border-radius: 5px; box-shadow: 0 0 0 2px #fff; background: var(--low); }
+.dot.medium::after { background: var(--amber); }
+.dot.high::after { background: var(--red); }
+.hours { display: flex; justify-content: space-between; margin-left: 48px; font-size: 12px; color: var(--muted); }
+.key { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.key i { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 3px; }
+.key i.spell { width: 14px; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--missing-edge); }
+#tabs { position: fixed; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; gap: 4px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: var(--card); }
+#tabs button { flex: 1; max-width: 11rem; min-height: 46px; border: 0; border-radius: 23px; font-weight: 600; font-size: 13px; background: none; color: inherit; }
+#tabs button[aria-current="page"] { background: var(--selected); }
+#message { position: fixed; bottom: 72px; left: 12px; right: 12px; max-width: 30rem; margin: 0 auto; padding: 10px 14px; border-radius: 12px; background: var(--text); color: #fff; }
+#message:empty, [hidden] { display: none !important; }

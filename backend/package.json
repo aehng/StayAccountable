@@ -8,7 +8,7 @@
     "firebase-tools": "^16.0.1"
   },
   "scripts": {
-    "test": "node --test worker/test/alerts.test.js test/install.test.mjs && firebase emulators:exec --project demo-sa --only auth,firestore \"node --test --test-concurrency=1 test/rules.test.js worker/test/run.test.js\"",
+    "test": "node --test worker/test/alerts.test.js test/install.test.mjs test/timeline.test.mjs && firebase emulators:exec --project demo-sa --only auth,firestore \"node --test --test-concurrency=1 test/rules.test.js worker/test/run.test.js\"",
     "emulators": "firebase emulators:start --project stayaccountable-4830c --only auth,firestore"
   }
 }
