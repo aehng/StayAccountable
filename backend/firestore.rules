@@ -1,0 +1,55 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isUser(uid) { return signedIn() && request.auth.uid == uid; }
+    function isPartnerOf(uid) {
+      return signedIn() && exists(/databases/$(database)/documents/users/$(uid)/partners/$(request.auth.uid));
+    }
+
+    match /users/{uid} {
+      allow read: if isUser(uid) || isPartnerOf(uid);
+      allow create, update: if isUser(uid);
+
+      // The monitored person can add to their record but never change or erase it.
+      match /events/{eventId} {
+        allow read: if isUser(uid) || isPartnerOf(uid);
+        allow create: if isUser(uid)
+          && request.resource.data.kind in ['detection', 'status']
+          && request.resource.data.createdAt == request.time;
+      }
+
+      match /devices/{deviceId} {
+        allow read: if isUser(uid) || isPartnerOf(uid);
+        allow create, update: if isUser(uid) && request.resource.data.lastSeen == request.time;
+      }
+
+      match /partners/{partnerUid} {
+        allow read: if isUser(uid) || isUser(partnerUid);
+        allow create: if isUser(partnerUid) && partnerUid != uid && inviteFrom(uid, request.resource.data.code);
+        allow delete: if isUser(uid) || isUser(partnerUid);
+      }
+
+      function inviteFrom(owner, code) {
+        let invite = get(/databases/$(database)/documents/invites/$(code));
+        return invite != null
+          && invite.data.ownerUid == owner
+          && request.time < invite.data.createdAt + duration.value(48, 'h');
+      }
+
+      // Pointers to the people this user is a partner for. Access itself comes from their partners list.
+      match /watching/{ownerUid} {
+        allow read, write: if isUser(uid);
+      }
+    }
+
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerEmail == request.auth.token.email
+        && request.resource.data.createdAt == request.time;
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+  }
+}
