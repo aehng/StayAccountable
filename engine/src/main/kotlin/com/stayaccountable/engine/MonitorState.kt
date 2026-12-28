@@ -3,7 +3,6 @@ package com.stayaccountable.engine
 /** Whether monitoring is working on a device. [id] is what the backend stores and alerts on. */
 enum class MonitorState(val id: String) {
     OK("ok"),
-    PAUSED("paused"),
     ACCESS_LOST("access_lost"),
     SERVICE_STOPPED("service_stopped"),
     NOTIFICATIONS_OFF("notifications_off"),
@@ -18,10 +17,9 @@ enum class MonitorState(val id: String) {
     }
 
     companion object {
-        fun of(access: Boolean, running: Boolean, paused: Boolean, notifications: Boolean): MonitorState = when {
+        fun of(access: Boolean, running: Boolean, notifications: Boolean): MonitorState = when {
             !access -> ACCESS_LOST
             !running -> SERVICE_STOPPED
-            paused -> PAUSED
             !notifications -> NOTIFICATIONS_OFF
             else -> OK
         }

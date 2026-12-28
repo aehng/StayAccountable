@@ -89,7 +89,6 @@ class MainActivity : Screen() {
         val state = Health.current(this)
         val (titleId, detailId, color) = when (state) {
             MonitorState.OK -> Triple(R.string.state_on, if (hasPartner) R.string.state_on_detail else R.string.state_on_no_partner, R.color.ok)
-            MonitorState.PAUSED -> Triple(R.string.state_paused, R.string.state_paused_detail, R.color.warn)
             MonitorState.ACCESS_LOST -> Triple(R.string.state_off, R.string.state_off_detail, R.color.bad)
             MonitorState.SERVICE_STOPPED -> Triple(R.string.state_stopped, R.string.state_stopped_detail, R.color.bad)
             MonitorState.NOTIFICATIONS_OFF -> Triple(R.string.state_notifications, R.string.state_on_detail, R.color.warn)
@@ -104,16 +103,6 @@ class MainActivity : Screen() {
         if (!Health.notificationsOn(this)) card.button(R.string.fix_notifications, Kind.OUTLINED) { askForNotifications() }
         if (!Health.batteryUnrestricted(this)) card.button(R.string.fix_battery, Kind.OUTLINED) { askToSkipBatteryLimits() }
         if (!hasPartner) card.button(R.string.fix_partner, Kind.OUTLINED) { startActivity(Intent(this, PartnerActivity::class.java)) }
-
-        if (Health.hasAccess(this)) {
-            if (Health.isPaused(this)) {
-                card.button(R.string.resume) { Health.setPaused(this, false); render() }
-            } else {
-                card.button(R.string.pause, Kind.QUIET) {
-                    confirm(getString(R.string.pause_warning), R.string.pause) { Health.setPaused(this, true); render() }
-                }
-            }
-        }
     }
 
     private fun askForAccess() {

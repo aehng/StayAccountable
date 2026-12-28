@@ -26,6 +26,11 @@ data class Event(
     val snippet: String = "", val where: String = "", val context: String = "",
 )
 
+/** An app left unread, or a request to. [approved] is null until a partner decides. */
+data class Allowed(val app: String, val name: String, val reason: String, val approved: Boolean?, val site: Boolean)
+
+data class Usage(val app: String, val from: Long, val to: Long)
+
 data class Device(val name: String, val state: String, val lastSeen: Long)
 
 /** A person on either end of a partner link. */
@@ -117,6 +122,45 @@ object Repo {
     /** [detail] holds the snippet, where it sat and the model's label, when there are any. */
     fun recordDetection(context: Context, word: String, severity: Int, app: String, detail: Map<String, Any>) =
         record(context, mapOf("kind" to "detection", "word" to word, "severity" to severity, "app" to app) + detail)
+
+    fun recordUsage(context: Context, app: String, from: Long, to: Long) =
+        me()?.collection("usage")?.add(
+            mapOf("app" to app, "from" to from, "to" to to, "deviceId" to deviceId(context), "createdAt" to FieldValue.serverTimestamp()),
+        )
+
+    fun watchUsage(owner: String, onChange: (List<Usage>) -> Unit): ListenerRegistration =
+        userDoc(owner).collection("usage").orderBy("from", Query.Direction.DESCENDING).limit(30)
+            .addSnapshotListener { snapshot, _ ->
+                snapshot?.let { s ->
+                    onChange(s.documents.map { Usage(it.getString("app").orEmpty(), it.getLong("from") ?: 0, it.getLong("to") ?: 0) })
+                }
+            }
+
+    fun watchAllowed(owner: String, onChange: (List<Allowed>) -> Unit): ListenerRegistration =
+        userDoc(owner).collection("allowed").addSnapshotListener { snapshot, _ ->
+            snapshot?.let { s ->
+                onChange(
+                    s.documents.map {
+                        Allowed(it.id, it.getString("name").orEmpty(), it.getString("reason").orEmpty(), it.getBoolean("approved"), it.getString("kind") == "site")
+                    },
+                )
+            }
+        }
+
+    /** Asks the partner to approve leaving [app] unread. It is read as before until they do. */
+    fun askToSkip(context: Context, app: String, name: String, reason: String, site: Boolean = false): Task<Void>? {
+        val request = me()?.collection("allowed")?.document(app) ?: return null
+        record(context, mapOf("kind" to "status", "status" to "allow_requested", "app" to name, "reason" to reason, "site" to site))
+        // A new request replaces a declined one.
+        return request.delete().continueWithTask {
+            request.set(mapOf("name" to name, "kind" to if (site) "site" else "app", "reason" to reason, "requestedAt" to FieldValue.serverTimestamp()))
+        }
+    }
+
+    fun removeAllowed(owner: String, app: String) = userDoc(owner).collection("allowed").document(app).delete()
+
+    fun decideAllowed(owner: String, app: String, approved: Boolean) = userDoc(owner).collection("allowed").document(app)
+        .update(mapOf("approved" to approved, "decidedBy" to uid, "decidedAt" to FieldValue.serverTimestamp()))
 
     fun recordStatus(context: Context, status: String) = record(context, mapOf("kind" to "status", "status" to status))
 

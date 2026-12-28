@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">StayAccountable</string>
-    <string name="accessibility_service_description">Lets StayAccountable read the text on your screen and record words from your list, the app, the time and a few words around each one, which your partner can see. The rest of the screen text is never sent. Beta builds also keep a copy on this phone to improve matching, which you can turn off under Account. Your partner is told when this is turned off.</string>
+    <string name="accessibility_service_description">Lets StayAccountable record which apps you use and for how long, read the text on your screen and record words from your list, the app, the time and a few words around each one, which your partner can see. The rest of the screen text is never sent. Beta builds also keep a copy on this phone to improve matching. Your partner is told when this is turned off.</string>
     <string name="channel_status">Monitoring status</string>
     <string name="channel_partner">Alerts about people you watch</string>
     <string name="status_title">StayAccountable is on</string>
@@ -20,15 +20,10 @@
     <string name="account">Account</string>
     <string name="recent_activity">Recent activity</string>
     <string name="no_activity">Nothing recorded yet.</string>
-    <string name="pause">Pause monitoring</string>
-    <string name="resume">Resume monitoring</string>
-    <string name="pause_warning">Your partner will be told that you paused monitoring.</string>
 
     <string name="state_on">Monitoring is on</string>
     <string name="state_on_detail">Your partner is told if this stops.</string>
     <string name="state_on_no_partner">Add a partner so someone is told if this stops.</string>
-    <string name="state_paused">Monitoring is paused</string>
-    <string name="state_paused_detail">Nothing is being checked.</string>
     <string name="state_off">Monitoring is off</string>
     <string name="state_off_detail">StayAccountable does not have screen access yet.</string>
     <string name="state_stopped">Monitoring has stopped</string>
@@ -40,7 +35,7 @@
     <string name="fix_battery">Stop Android putting the app to sleep</string>
     <string name="fix_partner">Add your partner</string>
     <string name="disclosure_title">Screen access</string>
-    <string name="disclosure">StayAccountable uses Android\'s accessibility service to read the text shown by other apps. When a word from the list appears, it records the word, the app, the time and a few words around it, and your partner can see that record. Numbers, email addresses and things that look like passwords are removed first, though no filter is perfect. Password, banking and payment apps are not read. The rest of the screen text is never sent.\n\nThis is a beta: a copy of the screen text is also kept on this phone only, to improve matching. You can turn that off under Account.\n\nIn the next screen choose Installed services (or Downloaded apps), then StayAccountable, and turn it on.</string>
+    <string name="disclosure">StayAccountable uses Android\'s accessibility service to read the text shown by other apps. When a word from the list appears, it records the word, the app, the time and a few words around it, and your partner can see that record. Numbers, email addresses and things that look like passwords are removed first, though no filter is perfect. Password, banking and payment apps, banking websites, and anything else your partner approves, are not read. Which apps you use and for how long is recorded and shown to your partner, even for those. The rest of the screen text is never sent.\n\nThis is a beta: a copy of the screen text is also kept on this phone only, to improve matching.\n\nIn the next screen choose Installed services (or Downloaded apps), then StayAccountable, and turn it on.</string>
     <string name="agree">I agree, open settings</string>
     <string name="cancel">Cancel</string>
 
@@ -66,8 +61,25 @@
     <string name="signed_in_as">Signed in as %1$s</string>
     <string name="sign_out">Sign out</string>
     <string name="sign_out_warning">Monitoring stops on this phone and your partner will be told.</string>
-    <string name="tuning_switch">Keep a tuning log on this phone (beta)</string>
     <string name="delete_account">Delete account</string>
     <string name="delete_warning">This erases your record and account for good. Your partner will be told.</string>
     <string name="failed">That did not work: %1$s</string>
+    <string name="unread_apps">Apps left unread</string>
+    <string name="unread_apps_about">Banking and password apps and banking websites are never read. Ask your partner to add others. App names and times are still recorded.</string>
+    <string name="ask_skip">Ask to skip an app</string>
+    <string name="reason">Why?</string>
+    <string name="send_request">Ask my partner</string>
+    <string name="request_sent">Sent. The app is still read until your partner approves.</string>
+    <string name="approve">Approve</string>
+    <string name="decline">Decline</string>
+    <string name="stop_allowing">Stop allowing</string>
+    <string name="allowed_yes">Approved: screen not read</string>
+    <string name="allowed_no">Declined: screen is read</string>
+    <string name="allowed_waiting">Waiting for your partner</string>
+    <string name="no_requests">No requests.</string>
+    <string name="app_use">App use</string>
+    <string name="usage_line">%1$s, %2$d min, %3$s</string>
+    <string name="ask_skip_site">Ask to skip a website</string>
+    <string name="site_hint">Website, such as example.com</string>
+    <string name="not_a_site">Enter a website such as example.com.</string>
 </resources>

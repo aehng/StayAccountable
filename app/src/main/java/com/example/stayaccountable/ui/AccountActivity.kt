@@ -2,13 +2,11 @@ package com.example.stayaccountable.ui
 
 import android.content.Intent
 import android.os.Bundle
-import com.example.stayaccountable.BuildConfig
 import com.example.stayaccountable.R
 import com.example.stayaccountable.data.Repo
 import com.example.stayaccountable.monitor.Health
 import com.example.stayaccountable.monitor.Tuning
 import com.google.android.gms.tasks.Tasks
-import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.firebase.auth.ktx.auth
 import com.google.firebase.firestore.ktx.firestore
 import com.google.firebase.ktx.Firebase
@@ -22,15 +20,6 @@ class AccountActivity : Screen() {
         val column = column()
         column.title(R.string.account)
         column.text(getString(R.string.signed_in_as, email))
-        if (BuildConfig.DEBUG) {
-            column.addView(
-                MaterialSwitch(this).apply {
-                    setText(R.string.tuning_switch)
-                    isChecked = Tuning.isOn(context)
-                    setOnCheckedChangeListener { _, on -> Tuning.setOn(context, on) }
-                },
-            )
-        }
         column.button(R.string.sign_out, Kind.OUTLINED, 24) {
             confirm(getString(R.string.sign_out_warning), R.string.sign_out) { signOut() }
         }

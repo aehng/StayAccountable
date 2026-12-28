@@ -16,6 +16,12 @@ const duration = (ms) => (ms < 2 * 60 * 60 * 1000 ? `${Math.round(ms / 60000)} m
 
 /** The notification for an event that means monitoring stopped, or null. */
 export function statusAlert(event, person, deviceName) {
+  if (event.kind === 'status' && event.status === 'allow_requested') {
+    return {
+      title: `${person} asks to leave ${event.site ? 'a website' : 'an app'} unread`,
+      body: `${event.app}. Reason: ${event.reason || 'none given'}. Open StayAccountable to approve or decline.`,
+    };
+  }
   const what = event.kind === 'status' ? STOPPED[event.status] : undefined;
   if (!what) return null;
   const down = event.from ? `Monitoring was down for ${duration(event.at - event.from)}. ` : '';

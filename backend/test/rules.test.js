@@ -103,3 +103,21 @@ test('server-only collections are closed to clients', async () => {
   await assertFails(setDoc(doc(db('sam'), 'system/alerts'), { cursor: 'x' }));
   await assertFails(deleteDoc(doc(db('sam'), 'quiet/sam_d1')));
 });
+
+const request = () => ({ kind: 'app', name: 'My Bank', reason: 'banking', requestedAt: serverTimestamp() });
+const decision = (approved) => ({ approved, decidedBy: 'pat', decidedAt: serverTimestamp() });
+const allowed = (uid) => doc(db(uid), 'users/sam/allowed/com.example.mybank');
+
+test('only a partner can approve an app to be left unread', async () => {
+  await assertFails(setDoc(allowed('sam'), { ...request(), approved: true }));
+  await assertSucceeds(setDoc(allowed('sam'), request()));
+  await assertFails(updateDoc(allowed('sam'), decision(true)));
+  await assertFails(updateDoc(allowed('eve'), decision(true)));
+  await linkPartner();
+  await assertSucceeds(getDoc(allowed('pat')));
+  await assertFails(updateDoc(allowed('pat'), { ...decision(true), name: 'Something else' }));
+  await assertSucceeds(updateDoc(allowed('pat'), decision(true)));
+  await assertSucceeds(updateDoc(allowed('pat'), decision(false)));
+  await assertFails(setDoc(allowed('sam'), { ...request(), approved: true }));
+  await assertSucceeds(deleteDoc(allowed('sam')));
+});

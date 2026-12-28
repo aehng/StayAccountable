@@ -55,7 +55,6 @@ internal class Tray : ApplicationContext
 {
     private readonly NotifyIcon icon;
     private readonly ToolStripMenuItem status = new() { Enabled = false };
-    private readonly ToolStripMenuItem pause = new();
     private readonly CancellationTokenSource stop = new();
     private readonly Cloud cloud;
     private readonly Store store;
@@ -65,10 +64,9 @@ internal class Tray : ApplicationContext
     {
         (this.cloud, this.store, this.monitor) = (cloud, store, monitor);
         var menu = new ContextMenuStrip();
-        pause.Click += async (_, _) => await TogglePause();
         menu.Items.AddRange(new ToolStripItem[]
         {
-            status, new ToolStripSeparator(), pause,
+            status, new ToolStripSeparator(),
             new ToolStripMenuItem("Invite a partner…", null, async (_, _) => await Invite()),
             new ToolStripMenuItem("Sign out…", null, async (_, _) => await SignOut()),
             new ToolStripMenuItem("Quit…", null, async (_, _) => await Quit()),
@@ -83,22 +81,13 @@ internal class Tray : ApplicationContext
 
     private void Show()
     {
-        status.Text = store.Paused ? "Monitoring is paused" : $"Monitoring is on ({cloud.Session!.Email})";
-        pause.Text = store.Paused ? "Resume monitoring" : "Pause monitoring…";
-        icon.Text = store.Paused ? "StayAccountable: paused" : "StayAccountable: monitoring";
-        icon.Icon = store.Paused ? SystemIcons.Warning : SystemIcons.Shield;
+        status.Text = $"Monitoring is on ({cloud.Session!.Email})";
+        icon.Text = "StayAccountable: monitoring";
+        icon.Icon = SystemIcons.Shield;
     }
 
     private static bool Confirm(string question) =>
         MessageBox.Show(question, "StayAccountable", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK;
-
-    private async Task TogglePause()
-    {
-        if (!store.Paused && !Confirm("Your partner will be told that you paused monitoring.")) return;
-        store.Paused = !store.Paused;
-        Show();
-        await monitor.Report(store.Paused ? "paused" : "monitoring");
-    }
 
     private async Task Invite()
     {

@@ -1,5 +1,7 @@
 package com.example.stayaccountable.ui
 
+import com.example.stayaccountable.R
+import android.content.Context
 import android.text.format.DateUtils
 import com.example.stayaccountable.data.Event
 
@@ -33,3 +35,11 @@ fun eventTitle(event: Event) = when (event.kind) {
     "detection" -> "${severityLabel(event.severity)} word in ${event.app}"
     else -> statusLabel(event.status)
 }
+
+fun Context.allowedState(approved: Boolean?): String = getString(
+    when (approved) {
+        true -> R.string.allowed_yes
+        false -> R.string.allowed_no
+        null -> R.string.allowed_waiting
+    },
+)

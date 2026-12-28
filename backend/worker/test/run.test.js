@@ -190,6 +190,8 @@ test('deleting an account tells the partner and removes everything, including th
   await db.set(`users/${uid}/pushTokens/d1`, { token: 'mine' });
   await db.set(`users/other/partners/${uid}`, { email });
   await db.set(`users/${uid}/watching/other`, { email: 'o@example.com' });
+  await db.set(`users/${uid}/usage/u1`, { app: 'Chrome' });
+  await db.set(`users/${uid}/allowed/com.bank`, { name: 'Bank' });
   await db.set(`invites/CODE-${uid}`, { ownerUid: uid });
   await db.set(`users/${uid}`, { name: 'hal', deleteRequested: new Date() });
 
@@ -202,6 +204,8 @@ test('deleting an account tells the partner and removes everything, including th
   }
   const again = await createAccount(email);
   assert.ok(again, 'the email can be used again, so the old sign-in was removed');
+  assert.equal((await db.list(`users/${uid}/usage`)).length, 0);
+  assert.equal((await db.list(`users/${uid}/allowed`)).length, 0);
 });
 
 test('the service account signs a token request Google can verify', async () => {
@@ -220,4 +224,13 @@ test('the service account signs a token request Google can verify', async () => 
   assert.equal(body.iss, 'worker@example.com');
   assert.match(body.scope, /firebase\.messaging/);
   assert.match(body.scope, /datastore/);
+});
+
+test('a request to leave an app unread is pushed to the partner', async () => {
+  await pair('al');
+  await device('al', Date.now());
+  await event('al', 'r1', { kind: 'status', status: 'allow_requested', app: 'My Bank', reason: 'banking', at: Date.now() });
+  await sweep();
+  assert.deepEqual(sent, ['al-token: al asks to leave an app unread']);
+  assert.ok(bodies[0].includes('My Bank') && bodies[0].includes('banking'));
 });

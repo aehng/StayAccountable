@@ -2,6 +2,9 @@ package com.example.stayaccountable.monitor
 
 import android.accessibilityservice.AccessibilityService
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.os.Handler
 import android.os.HandlerThread
@@ -16,16 +19,22 @@ import com.example.stayaccountable.App
 import com.example.stayaccountable.R
 import com.example.stayaccountable.data.Repo
 import com.example.stayaccountable.ui.MainActivity
+import com.google.firebase.firestore.ListenerRegistration
+import com.stayaccountable.engine.AppSession
+import com.stayaccountable.engine.AppSessions
+import com.stayaccountable.engine.BrowserPages
 import com.stayaccountable.engine.Excerpt
 import com.stayaccountable.engine.Matcher
 import com.stayaccountable.engine.RepeatFilter
 import com.stayaccountable.engine.SensitiveApps
+import com.stayaccountable.engine.Sites
 import com.stayaccountable.engine.Trail
 import com.stayaccountable.engine.WordList
 
 /**
  * Reads on-screen text and records words from the list. Only the few words around a match are sent,
- * cleaned by [com.stayaccountable.engine.Redact]. Password, banking and payment apps are not read.
+ * cleaned by [com.stayaccountable.engine.Redact]. Apps in [SensitiveApps] or approved by a partner are not
+ * read, nor are banking websites. Which app is in front, and for how long, is recorded either way.
  */
 class MonitorService : AccessibilityService() {
     private lateinit var thread: HandlerThread
@@ -33,6 +42,20 @@ class MonitorService : AccessibilityService() {
     private lateinit var matcher: Matcher
     private val repeats = RepeatFilter()
     private val judge by lazy { Judge(applicationContext) }
+    private val sessions = AppSessions()
+
+    // The apps a partner approved leaving unread, kept up to date for whoever is signed in.
+    @Volatile private var approved: Set<String> = emptySet()
+    @Volatile private var approvedSites: Set<String> = emptySet()
+    private val pages = BrowserPages()
+    private var approvalsFor: String? = null
+    private var approvals: ListenerRegistration? = null
+
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            worker.post { sessions.stop(System.currentTimeMillis())?.let(::recordSession) }
+        }
+    }
 
     // One piece of screen text and the kinds of view it sits in.
     private class Seen(val text: String, val path: List<String>, val editable: Boolean)
@@ -50,6 +73,7 @@ class MonitorService : AccessibilityService() {
         thread = HandlerThread("monitor").apply { start() }
         worker = Handler(thread.looper)
         connected = true
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
         Health.report(this)
         showStatus()
     }
@@ -65,13 +89,16 @@ class MonitorService : AccessibilityService() {
     }
 
     private fun readScreen() {
-        if (Health.isPaused(this) || Repo.uid == null) return
+        val uid = Repo.uid ?: return
+        followApprovals(uid)
         val app = pendingApp
         val root = rootInActiveWindow ?: return
         if (root.packageName?.toString() != app) return
+        sessions.seen(app, System.currentTimeMillis())?.let(::recordSession)
         Health.alive(this)
+        if (SensitiveApps.skip(app, approved)) return
+        if (onSkippedSite(app, root)) return
         val label = appLabel(app)
-        if (SensitiveApps.skip(app, label)) return
         val started = SystemClock.elapsedRealtime()
         val seen = ArrayList<Seen>()
         val budget = intArrayOf(MAX_NODES)
@@ -90,6 +117,30 @@ class MonitorService : AccessibilityService() {
                 ?.addOnFailureListener { Log.w(TAG, "Could not record a detection", it) }
         }
         Tuning.record(this, label, screen, found.map { it.word } + judged, nodes, millis)
+    }
+
+    private fun followApprovals(uid: String) {
+        if (uid == approvalsFor) return
+        approvals?.remove()
+        approved = emptySet()
+        approvedSites = emptySet()
+        approvalsFor = uid
+        approvals = Repo.watchAllowed(uid) { list ->
+            val (sites, apps) = list.filter { it.approved == true }.partition { it.site }
+            approved = apps.map { it.app }.toSet()
+            approvedSites = sites.map { it.app }.toSet()
+        }
+    }
+
+    private fun onSkippedSite(app: String, root: AccessibilityNodeInfo): Boolean {
+        val id = Sites.addressBar(app) ?: return false
+        val bar = root.findAccessibilityNodeInfosByViewId(id).firstOrNull { it.isVisibleToUser }
+        pages.see(app, bar?.text?.toString(), typing = bar?.isFocused == true)
+        return pages.site(app)?.let { Sites.skip(it, approvedSites) } == true
+    }
+
+    private fun recordSession(session: AppSession) {
+        Repo.recordUsage(this, appLabel(session.app), session.from, session.to)
     }
 
     /** The words around the match, where it sat, and what the on-phone model makes of it. */
@@ -142,6 +193,10 @@ class MonitorService : AccessibilityService() {
     // (a UI test tool, an app update). Look again shortly, so only a real stop is reported.
     override fun onUnbind(intent: Intent?): Boolean {
         connected = false
+        unregisterReceiver(screenOff)
+        sessions.stop(System.currentTimeMillis())?.let(::recordSession)
+        approvals?.remove()
+        approvalsFor = null
         NotificationManagerCompat.from(this).cancel(NOTIFICATION_STATUS)
         val context = applicationContext
         Handler(Looper.getMainLooper()).postDelayed({ Health.report(context) }, RECHECK_DELAY_MS)

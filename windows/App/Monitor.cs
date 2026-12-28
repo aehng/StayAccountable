@@ -12,7 +12,7 @@ namespace StayAccountable.Client;
 /// <summary>What is kept between runs. The sign-in token is encrypted for this Windows user.</summary>
 public class Store(string folder)
 {
-    private record Saved(string DeviceId, string? Session, bool Paused);
+    private record Saved(string DeviceId, string? Session);
     private readonly string file = Path.Combine(folder, "state.json");
     private Saved? saved;
 
@@ -24,7 +24,7 @@ public class Store(string folder)
             Directory.CreateDirectory(folder);
             try { saved = JsonSerializer.Deserialize<Saved>(File.ReadAllText(file)); }
             catch (Exception e) when (e is IOException or JsonException) { }
-            return saved ?? Change(new Saved(Guid.NewGuid().ToString(), null, false));
+            return saved ?? Change(new Saved(Guid.NewGuid().ToString(), null));
         }
     }
 
@@ -36,7 +36,6 @@ public class Store(string folder)
     }
 
     public string DeviceId => Data.DeviceId;
-    public bool Paused { get => Data.Paused; set => Change(Data with { Paused = value }); }
     public string OutboxFile => Path.Combine(folder, "outbox.json");
 
     public Session? Session
@@ -69,7 +68,7 @@ public class MonitorLoop(Cloud cloud, Store store, Matcher matcher)
     private DateTime lastCheckIn;
 
 
-    public string State => store.Paused ? "paused" : "ok";
+    public string State => "ok";
 
     public async Task Run(CancellationToken stop)
     {
@@ -78,7 +77,7 @@ public class MonitorLoop(Cloud cloud, Store store, Matcher matcher)
         {
             try
             {
-                if (!store.Paused) Scan();
+                Scan();
                 if (DateTime.UtcNow - lastCheckIn > CheckInEvery) await CheckIn(State);
                 await outbox.Flush(cloud);
             }

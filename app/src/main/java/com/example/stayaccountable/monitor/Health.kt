@@ -52,13 +52,6 @@ object Health {
         return last.timestamp >= time && last.reason == ApplicationExitInfo.REASON_USER_REQUESTED
     }
 
-    fun isPaused(context: Context) = prefs(context).getBoolean("paused", false)
-
-    fun setPaused(context: Context, paused: Boolean) {
-        prefs(context).edit().putBoolean("paused", paused).apply()
-        report(context)
-    }
-
     fun hasAccess(context: Context): Boolean {
         val mine = ComponentName(context, MonitorService::class.java)
         val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
@@ -74,7 +67,7 @@ object Health {
         val access = hasAccess(context)
         // Android binds an enabled service to this process; give it a moment after a fresh start.
         val running = MonitorService.connected || SystemClock.elapsedRealtime() - MonitorService.processStart < 10_000
-        return MonitorState.of(access, running, isPaused(context), notificationsOn(context))
+        return MonitorState.of(access, running, notificationsOn(context))
     }
 
     /** Sends a heartbeat, plus a status event if the state changed since the last report. */
