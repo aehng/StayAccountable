@@ -4,10 +4,10 @@ import java.util.Calendar
 import java.util.TimeZone
 
 /** One entry of a record: a flag when [severity] is set, otherwise a status change. */
-data class Moment(val id: String, val at: Long, val severity: Int? = null, val status: String = "", val from: Long? = null)
+data class Moment(val id: String, val at: Long, val severity: Int? = null, val status: String = "", val from: Long? = null, val device: String = "")
 
 /** A spell without monitoring. [end] is null while it is still going on. */
-data class Break(val id: String, val status: String, val start: Long, val end: Long?)
+data class Break(val id: String, val status: String, val start: Long, val end: Long?, val device: String = "")
 
 /** A place on one day's bar, as fractions of the day. A flag has a [severity] and no width. */
 data class Mark(val id: String, val from: Float, val to: Float, val severity: Int?)
@@ -21,7 +21,11 @@ object Timeline {
     )
     private val BACK = setOf("monitoring", "ok", "checking_in")
 
-    fun breaks(moments: List<Moment>): List<Break> {
+    /** Each device has its own spells: activity on one says nothing about another. */
+    fun breaks(moments: List<Moment>): List<Break> =
+        moments.groupBy { it.device }.values.flatMap(::deviceBreaks).sortedBy { it.start }
+
+    private fun deviceBreaks(moments: List<Moment>): List<Break> {
         val done = mutableListOf<Break>()
         var open: Break? = null
         fun close(at: Long) {
@@ -34,18 +38,18 @@ object Timeline {
                 moment.status == "checking_in" && moment.from != null -> {
                     // The whole quiet spell, so the open entry for it is dropped.
                     if (open?.status == "no_check_in") open = null
-                    done += Break(moment.id, moment.status, moment.from, moment.at)
+                    done += Break(moment.id, moment.status, moment.from, moment.at, moment.device)
                 }
                 moment.status in BACK -> close(moment.at)
                 moment.status !in BREAKS -> {}
                 // Reported while it goes on: it has a start but no end yet.
-                moment.status == "no_check_in" -> open = Break(moment.id, moment.status, moment.from ?: moment.at, null)
-                moment.from != null -> done += Break(moment.id, moment.status, moment.from, moment.at)
-                open == null -> open = Break(moment.id, moment.status, moment.at, null)
+                moment.status == "no_check_in" -> open = Break(moment.id, moment.status, moment.from ?: moment.at, null, moment.device)
+                moment.from != null -> done += Break(moment.id, moment.status, moment.from, moment.at, moment.device)
+                open == null -> open = Break(moment.id, moment.status, moment.at, null, moment.device)
             }
         }
         open?.let { done += it }
-        return done.sortedBy { it.start }
+        return done
     }
 
     fun week(moments: List<Moment>, now: Long, zone: TimeZone): List<Day> {

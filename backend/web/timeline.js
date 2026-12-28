@@ -5,6 +5,13 @@ const BACK = new Set(['monitoring', 'ok', 'checking_in']);
 
 /** Spells without monitoring. `end` is null while one is still going on. */
 export function breaks(moments) {
+  // Each device has its own spells: activity on one says nothing about another.
+  const devices = [...new Set(moments.map((m) => m.device ?? ''))];
+  return devices.flatMap((device) => deviceBreaks(moments.filter((m) => (m.device ?? '') === device))
+    .map((gap) => (device ? { ...gap, device } : gap))).sort((a, b) => a.start - b.start);
+}
+
+function deviceBreaks(moments) {
   const done = [];
   let open = null;
   const close = (at) => {
@@ -24,7 +31,7 @@ export function breaks(moments) {
     else if (!open) open = { id, status, start: at, end: null };
   }
   if (open) done.push(open);
-  return done.sort((a, b) => a.start - b.start);
+  return done;
 }
 
 /** Seven days in local time, oldest first, with each mark as fractions of its day. */

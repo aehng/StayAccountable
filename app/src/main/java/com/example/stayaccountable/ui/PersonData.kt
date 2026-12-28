@@ -38,13 +38,16 @@ class PersonData(val person: Person, private val changed: () -> Unit) {
     val record get() = (events + held.values.flatten()).sortedByDescending { it.at }
 
     val moments get() = record.map {
-        Moment(it.id, it.at, it.severity.takeIf { _ -> it.kind == "detection" }, it.status, it.from)
+        Moment(it.id, it.at, it.severity.takeIf { _ -> it.kind == "detection" }, it.status, it.from, it.device)
     }
 
     val breaks: List<Break> get() = Timeline.breaks(moments)
 
     /** The spell without monitoring that is still going on, if any. */
     val missingNow: Break? get() = breaks.lastOrNull { it.end == null }
+
+    /** Which device something came from, when there is more than one to tell apart. */
+    fun deviceName(id: String) = devices.takeIf { it.size > 1 }?.firstOrNull { it.id == id }?.name
 
     val waiting get() = allowed.filter { it.approved == null && !it.withdrawn }
 

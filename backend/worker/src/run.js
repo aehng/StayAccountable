@@ -215,12 +215,14 @@ async function announceDetection(context, uid, detection) {
   const severity = detection.severity ?? 10;
   const kind = severity >= 8 ? 'high' : severity >= 5 ? 'medium' : 'low';
   const person = nameOf(await db.get(`users/${uid}`));
-  // A burst is one push; summaries count every flag, so only immediate ones cool down.
+  // A burst on one device is one push; summaries count every flag, so only immediate ones cool down.
   const last = await db.get(`pushes/${uid}`);
-  const cooling = last && now - last[`${kind}At`] < DETECTION_COOLDOWN_MS;
+  const key = `${kind}At_${detection.deviceId}`;
+  const cooling = now - last?.[key] < DETECTION_COOLDOWN_MS;
+  const device = cooling ? null : await db.get(`users/${uid}/devices/${detection.deviceId}`);
   const before = context.pushed;
-  if (!(await notifyPartners(context, uid, detectionAlert(detection, person), kind, cooling))) return false;
-  if (context.pushed > before) await db.set(`pushes/${uid}`, { ...last, [`${kind}At`]: new Date(now) });
+  if (!(await notifyPartners(context, uid, detectionAlert(detection, person, device?.name), kind, cooling))) return false;
+  if (context.pushed > before) await db.set(`pushes/${uid}`, { ...last, [key]: new Date(now) });
   return true;
 }
 

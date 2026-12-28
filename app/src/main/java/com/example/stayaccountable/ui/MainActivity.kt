@@ -174,7 +174,7 @@ class MainActivity : PartnerScreen() {
             fun fact(name: String, value: String) = facts.muted("$name: $value", top = 2)
             fact("Screen access", "On")
             fact("Allowed to stay awake", if (Health.batteryUnrestricted(this@MainActivity)) "Yes" else "No")
-            devices.maxOfOrNull { it.lastSeen }?.takeIf { it > 0 }?.let { fact("Last check-in", ago(it).toString()) }
+            devices.firstOrNull { it.id == Repo.deviceId(this@MainActivity) }?.lastSeen?.takeIf { it > 0 }?.let { fact("Last check-in", ago(it).toString()) }
         }
         val who = partner ?: "your partner"
         row("What $who can see", "And what is never captured") { openPhone(PhoneActivity.SEES) }
@@ -212,7 +212,7 @@ class MainActivity : PartnerScreen() {
                 data.waiting.size.takeIf { it > 0 }?.let { "$it request${if (it == 1) "" else "s"}" },
             ).joinToString(", ")
             val state = when {
-                missing != null -> "Not covered: ${statusLabel(missing.status).lowercase()} since ${clock(missing.start)} (${duration(System.currentTimeMillis() - missing.start)})"
+                missing != null -> "Not covered: ${statusLabel(missing.status).lowercase()} since ${clock(missing.start)} (${duration(System.currentTimeMillis() - missing.start)})${data.deviceName(missing.device)?.let { " on $it" }.orEmpty()}"
                 data.record.isEmpty() && data.devices.isEmpty() -> "Nothing recorded yet."
                 else -> "Covered"
             }

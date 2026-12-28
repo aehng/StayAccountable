@@ -24,7 +24,7 @@ import java.util.UUID
 data class Event(
     val kind: String, val word: String, val severity: Int, val app: String, val status: String, val at: Long,
     val snippet: String = "", val where: String = "", val context: String = "",
-    val id: String = "", val from: Long? = null, val listed: Int? = null, val fine: Boolean = false, val held: Boolean = false,
+    val id: String = "", val from: Long? = null, val listed: Int? = null, val fine: Boolean = false, val held: Boolean = false, val device: String = "",
 )
 
 /** A request to leave [target] unread. [approved] is null until a partner decides. */
@@ -42,7 +42,7 @@ val ALERT_DEFAULTS = mapOf("high" to 0, "medium" to 1, "low" to 2, "breaks" to 0
 
 data class Usage(val app: String, val from: Long, val to: Long)
 
-data class Device(val name: String, val state: String, val lastSeen: Long)
+data class Device(val id: String, val name: String, val state: String, val lastSeen: Long)
 
 /** A person on either end of a partner link. */
 data class Person(val uid: String, val email: String, val returnCode: String? = null)
@@ -308,6 +308,7 @@ object Repo {
         listed = doc.getLong("listed")?.toInt(),
         fine = doc.contains("fineAt"),
         held = doc.reference.parent.id == "held",
+        device = doc.getString("deviceId").orEmpty(),
     )
 
     fun watchDevices(owner: String, onChange: (List<Device>) -> Unit): ListenerRegistration =
@@ -316,6 +317,7 @@ object Repo {
                 onChange(
                     s.documents.map {
                         Device(
+                            it.id,
                             it.getString("name").orEmpty(),
                             it.getString("state").orEmpty(),
                             it.getTimestamp("lastSeen", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time ?: 0,

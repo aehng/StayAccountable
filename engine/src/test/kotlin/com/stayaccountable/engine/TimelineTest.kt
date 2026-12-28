@@ -35,6 +35,28 @@ class TimelineTest {
         assertNull(Timeline.breaks(listOf(status("a", "no_check_in", 4 * H, H))).single().end)
     }
 
+    @Test fun `one device being active does not end another's spell`() {
+        val breaks = Timeline.breaks(
+            listOf(
+                Moment("a", H, status = "access_lost", device = "phone"),
+                Moment("f", 2 * H, severity = 8, device = "pc"),
+                Moment("m", 3 * H, status = "monitoring", device = "pc"),
+            ),
+        )
+        assertEquals(listOf(Break("a", "access_lost", H, null, "phone")), breaks)
+    }
+
+    @Test fun `each device can have its own spell at the same time`() {
+        val breaks = Timeline.breaks(
+            listOf(
+                Moment("a", H, status = "access_lost", device = "phone"),
+                Moment("b", 2 * H, status = "service_stopped", device = "pc"),
+                Moment("m", 3 * H, status = "monitoring", device = "phone"),
+            ),
+        )
+        assertEquals(listOf(Break("a", "access_lost", H, 3 * H, "phone"), Break("b", "service_stopped", 2 * H, null, "pc")), breaks)
+    }
+
     @Test fun `help and requests are not breaks`() {
         assertEquals(emptyList<Break>(), Timeline.breaks(listOf(status("a", "help", H), status("b", "allow_requested", H))))
     }

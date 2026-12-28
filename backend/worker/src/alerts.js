@@ -35,9 +35,9 @@ export function statusAlert(event, person, deviceName) {
 const severityName = (severity) => (severity >= 8 ? 'High' : severity >= 5 ? 'Medium' : 'Low');
 
 /** Never names the word: the partner reveals it in the app if they want to. */
-export const detectionAlert = (event, person) => ({
+export const detectionAlert = (event, person, deviceName) => ({
   title: `${person}: flagged word recorded`,
-  body: `${severityName(event.severity)} severity, in ${event.app || 'an app'}. Open StayAccountable to review.`,
+  body: `${severityName(event.severity)} severity, in ${event.app || 'an app'}${deviceName ? ` on ${deviceName}` : ''}. Open StayAccountable to review.`,
 });
 
 export const reminderAlert = (request, person) => ({

@@ -156,10 +156,13 @@ function watchPerson(uid, email) {
 /** The record, plus whatever was held under requests since declined or withdrawn. Newest first. */
 const record = (data) => [...data.events, ...[...data.held.values()].flat()].sort((a, b) => b.at - a.at);
 const moments = (data) => record(data).map((e) => ({
-  id: e.id, at: e.at, severity: e.kind === 'detection' ? e.severity : null, status: e.status ?? '', from: e.from,
+  id: e.id, at: e.at, severity: e.kind === 'detection' ? e.severity : null, status: e.status ?? '', from: e.from, device: e.deviceId,
 }));
 const missingNow = (data) => breaks(moments(data)).findLast((gap) => gap.end == null);
 const nameOf = (data) => personName(data.email, data.name);
+// Which device something came from, when there is more than one to tell apart.
+const deviceName = (data, id) => (data.devices.length > 1 ? data.devices.find((d) => d.id === id)?.name : undefined);
+const onDevice = (data, id) => (deviceName(data, id) ? ` on ${deviceName(data, id)}` : '');
 
 /** Notes that this partner looked, at most once a day. The record's 14 days start from it. */
 function markSeen(uid) {
@@ -216,7 +219,7 @@ function peopleScreen() {
       [pending, pending === 1 ? 'request' : 'requests'],
     ].filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(', ');
     const coverage = missing
-      ? `Not covered: ${statusLabel(missing.status).toLowerCase()} since ${clock(missing.start)} (${duration(Date.now() - missing.start)})`
+      ? `Not covered: ${statusLabel(missing.status).toLowerCase()} since ${clock(missing.start)} (${duration(Date.now() - missing.start)})${onDevice(data, missing.device)}`
       : data.events.length || data.devices.length ? 'Covered' : 'Nothing recorded yet.';
     return row(nameOf(data), [coverage, counts].filter(Boolean).join(' · '), {
       tag: missing && ['gap', MISSING], onclick: () => { location.hash = `#/person/${data.uid}`; },
@@ -270,13 +273,13 @@ function timeline(data) {
     ...flags.map((e) => [e.at, () => {
       const context = { likely: 'context looks explicit', harmless: 'looks harmless', unclear: 'context is unclear' }[e.context];
       const tag = severityTag(e.severity);
-      return row(`${tag[1]} word in ${e.app}`, [clock(e.at), context, e.fineAt && 'marked fine'].filter(Boolean).join(', '),
+      return row(`${tag[1]} word in ${e.app}`, [clock(e.at), deviceName(data, e.deviceId), context, e.fineAt && 'marked fine'].filter(Boolean).join(', '),
         { tag, key: e.id, onclick: () => { location.hash = `#/person/${data.uid}/flag/${e.id}`; } });
     }]),
     ...gaps.map((gap) => [gap.start, () => {
       const span = gap.end == null ? `${clock(gap.start)}, still going`
         : `${clock(gap.start)} to ${dayName(gap.end) === dayName(gap.start) ? '' : `${dayName(gap.end)} `}${clock(gap.end)}`;
-      return row(statusLabel(gap.status), span, { tag: ['gap', MISSING], key: gap.id, onclick: () => { location.hash = `#/person/${data.uid}/missing`; } });
+      return row(statusLabel(gap.status), [span, deviceName(data, gap.device)].filter(Boolean).join(', '), { tag: ['gap', MISSING], key: gap.id, onclick: () => { location.hash = `#/person/${data.uid}/missing`; } });
     }]),
     ...help.map((e) => [e.at, () => row(`${nameOf(data)} asked for help`, clock(e.at), { tag: ['ask', 'Ask'] })]),
   ].sort((a, b) => b[0] - a[0]).slice(0, 60);
@@ -306,7 +309,7 @@ function personScreen(data) {
     h('h1', {}, name),
     missing && h('div', { class: 'card missing' },
       h('b', { style: 'font-size:18px' }, `Not covered for ${duration(Date.now() - missing.start)}`),
-      h('span', {}, `${statusLabel(missing.status)} at ${clock(missing.start)}.`),
+      h('span', {}, `${statusLabel(missing.status)} at ${clock(missing.start)}${onDevice(data, missing.device)}.`),
       muted('You could ask: "I saw it went off. What happened?"')),
     data.phone && button(`Call ${name}`, () => { location.href = `tel:${encodeURIComponent(data.phone)}`; }, 'outlined'),
     data.phone && button(`Message ${name}`, () => { location.href = `sms:${encodeURIComponent(data.phone)}`; }, 'outlined'),
@@ -341,7 +344,7 @@ function flagScreen(data, id) {
   const shown = state.revealed === id;
   return [
     h('h1', {}, `${tag[1]} word in ${event.app}`),
-    muted(`${dayName(event.at)} at ${clock(event.at)}. A word on screen does not show intent.`),
+    muted(`${dayName(event.at)} at ${clock(event.at)}${onDevice(data, event.deviceId)}. A word on screen does not show intent.`),
     card(
       h('b', {}, { likely: 'Context looks explicit', harmless: 'Context may be harmless', unclear: 'Context is unclear' }[event.context] ?? 'Context was not judged'),
       muted(moved ? `Counted as ${tag[1]}, not ${severityTag(event.listed)[1]}. It still shows here.`

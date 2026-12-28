@@ -40,3 +40,7 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 - Desktop sign-in may be refused if the Firebase API key is restricted to Android.
 - Anyone signed in as the monitored person can post false "healthy" check-ins with their own tools. Guarding against that needs device attestation.
 - No privacy policy yet, and Google Play's rules on partner monitoring are unresolved, so distribute by direct install.
+
+## Several devices on one account
+
+Each device has its own Missing spells and its own alert cooldown: activity on one never ends another's spell or swallows its alert. Alerts and the partner's screens name the device once there is more than one.
