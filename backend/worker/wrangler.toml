@@ -1,6 +1,8 @@
 name = "stayaccountable-alerts"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
+# No web address: the worker only runs on its timer.
+workers_dev = false
 
 # Runs every minute on the Workers free plan.
 [triggers]
