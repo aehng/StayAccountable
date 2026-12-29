@@ -234,7 +234,7 @@ class PersonActivity : PartnerScreen() {
 
     private fun LinearLayout.pictureFlag(event: Event, tag: Tag) {
         title("${tag.label} picture in ${event.app}")
-        muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. The phone judged what was on screen to be explicit. It can be wrong.")
+        muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. The phone judged what was on screen to be revealing or explicit. Swimwear and underwear, such as in a shop, can set this off.")
         card().text("No picture was saved or sent. There is nothing to show beyond the app and the time.", top = 0)
         if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
         else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }

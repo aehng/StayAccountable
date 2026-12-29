@@ -350,7 +350,7 @@ function flagScreen(data, id) {
   if (event.context === 'picture') {
     return [
       h('h1', {}, `${tag[1]} picture in ${event.app}`),
-      muted(`${dayName(event.at)} at ${clock(event.at)}${onDevice(data, event.deviceId)}. The phone judged what was on screen to be explicit. It can be wrong.`),
+      muted(`${dayName(event.at)} at ${clock(event.at)}${onDevice(data, event.deviceId)}. The phone judged what was on screen to be revealing or explicit. Swimwear and underwear, such as in a shop, can set this off.`),
       card(muted('No picture was saved or sent. There is nothing to show beyond the app and the time.')),
       fine,
     ];
