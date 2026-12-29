@@ -120,7 +120,7 @@ public class RepeatFilter(long windowMs = 60_000, Func<long>? clock = null)
     }
 }
 
-public record Item(string Word, int Severity, int Count);
+public record Item(string Word, int Severity, int Count, string? Spot = null);
 
 /// <summary>
 /// Everything found on one screen, recorded as one entry. It scores the strongest item, plus half the
@@ -132,7 +132,10 @@ public class ScreenEntry
 
     public bool Has(string word) => found.ContainsKey(word);
 
-    public void Add(string word, int severity, int count) => found[word] = new Item(word, severity, count);
+    /** The window as it was at the first find, as Sketch writes it. */
+    public string? Sketch { get; set; }
+
+    public void Add(string word, int severity, int count, string? spot = null) => found[word] = new Item(word, severity, count, spot);
 
     /** Read again: the count is the most seen at once. */
     public void Seen(string word, int count)

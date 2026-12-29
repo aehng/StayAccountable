@@ -33,7 +33,7 @@ class SketchView(context: Context, sketch: String, spots: List<Pair<String, Stri
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val width = min(MeasureSpec.getSize(widthMeasureSpec), (240 * density).roundToInt())
+        val width = min(MeasureSpec.getSize(widthMeasureSpec), ((if (decoded.first < 1) 360 else 240) * density).roundToInt())
         setMeasuredDimension(width, (width * decoded.first).roundToInt())
     }
 

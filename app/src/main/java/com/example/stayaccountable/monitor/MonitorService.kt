@@ -389,7 +389,10 @@ class MonitorService : AccessibilityService() {
         val path = above + node.className?.toString().orEmpty()
         val box = box(Rect().also(node::getBoundsInScreen))
         // Only the things themselves are sketched, not what holds them.
-        if (node.childCount == 0 || node.text != null) boxes.add(box)
+        val (width, height) = screen
+        // A holder with text of its own is drawn only when small: a page's title would cover the page.
+        val small = (box.right - box.left).toLong() * (box.bottom - box.top) < width.toLong() * height / 4
+        if (node.childCount == 0 || (node.text != null && small)) boxes.add(box)
         node.text?.let { out.add(Seen(it.toString(), path, node.isEditable, box)) }
         // A label that only repeats the text would count every word twice.
         node.contentDescription?.toString()?.let { if (it != node.text?.toString()) out.add(Seen(it, path, node.isEditable, box)) }

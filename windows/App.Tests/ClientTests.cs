@@ -157,6 +157,44 @@ public class ClientTests
         Assert.Contains("giraffe", text);
     }
 
+    [Theory]
+    [InlineData(600, 400)]
+    [InlineData(360, 640)]
+    public void AWindowIsSketchedWithItsWordsPlaced(int width, int height)
+    {
+        Shown? shown = null;
+        string? giraffe = null, zebra = null, elephant = null;
+        var thread = new Thread(() =>
+        {
+            using var form = new Form { Width = width, Height = height };
+            form.Controls.Add(new Label { Left = 20, Top = 30, Width = 250, Text = "a label about a giraffe" });
+            form.Controls.Add(new TextBox { Left = 20, Top = height / 2, Width = 250, Text = "typed words about a zebra" });
+            form.Controls.Add(new Button { Left = 20, Top = height - 100, Text = "Go" });
+            form.Shown += async (_, _) =>
+            {
+                var handle = form.Handle;
+                // Places are asked for while the window is still there, as the monitor does.
+                await Task.Run(() =>
+                {
+                    shown = ScreenReader.Look(handle);
+                    (giraffe, zebra, elephant) = (shown.Spot("giraffe"), shown.Spot("zebra"), shown.Spot("elephant"));
+                });
+                form.Close();
+            };
+            Application.Run(form);
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        var sketch = shown!.Sketch!;
+        Assert.InRange(sketch.Length, 1 + 4 * 3, 1 + 4 * StayAccountable.Engine.Sketch.Max);
+        // The first character is height over width: taller than wide reads higher than 16.
+        Assert.Equal(height > width, "ABCDEFGHIJKLMNOPQRSTUVWXYZ".IndexOf(sketch[0]) is >= 16 or -1);
+        Assert.NotNull(giraffe);
+        Assert.NotNull(zebra);
+        Assert.Null(elephant);
+    }
+
     [Fact]
     public void ConfigReadsTheAndroidFirebaseFile()
     {

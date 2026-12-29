@@ -240,7 +240,9 @@ class PersonActivity : PartnerScreen() {
                 if (item.snippet.isNotEmpty()) shownWord.text(item.snippet)
             }
             if (event.where.isNotEmpty()) shownWord.muted("On screen: ${event.where}")
-            val spots = if (event.items.isEmpty()) listOf(event.spot to event.snippet) else event.items.map { it.spot to it.snippet }
+            // A computer records no snippet, so the word itself marks the place.
+            val spots = if (event.items.isEmpty()) listOf(event.spot to event.snippet.ifEmpty { event.word })
+                else event.items.map { it.spot to it.snippet.ifEmpty { it.word } }
             sketchCard(event.sketch, spots)
         } else {
             button(if (event.items.size > 1) "Tap to show what was found" else "Tap to show the word", Kind.OUTLINED) { showWord = true; render() }

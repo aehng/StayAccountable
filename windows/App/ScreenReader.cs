@@ -1,7 +1,19 @@
 using System.Text;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
+using StayAccountable.Engine;
 
 namespace StayAccountable.Client;
+
+/// <summary>What a window showed: its text, and where things sat in it, measured from its own corner.</summary>
+public class Shown(string text, int width, int height, List<Box> blocks, Func<string, Box?> find)
+{
+    public string Text => text;
+    public string? Sketch => Engine.Sketch.Encode(blocks, width, height);
+
+    /// <summary>Where a word sat, if it can be told.</summary>
+    public string? Spot(string word) => find(word) is { } box ? Engine.Sketch.Spot(box, width, height) : null;
+}
 
 /// <summary>The visible text of a window, read through UI Automation. Call off the window's own UI thread.</summary>
 public static class ScreenReader
@@ -15,7 +27,23 @@ public static class ScreenReader
     public static bool OurSite(string address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps && OwnHosts.Contains(url.Host);
 
-    public static string Read(IntPtr window)
+    /// <summary>The line on screen that holds the word, for text that cannot be searched.</summary>
+    private static TextPatternRange? LineWith(TextPatternRange visible, Matcher matcher)
+    {
+        var line = visible.Clone();
+        line.MoveEndpointByRange(TextPatternRangeEndpoint.End, visible, TextPatternRangeEndpoint.Start);
+        line.ExpandToEnclosingUnit(TextUnit.Line);
+        for (var i = 0; i < 200; i++)
+        {
+            if (matcher.Count(line.GetText(1000)).Count > 0) return line;
+            if (line.Move(TextUnit.Line, 1) == 0) break;
+        }
+        return null;
+    }
+
+    public static string Read(IntPtr window) => Look(window).Text;
+
+    public static Shown Look(IntPtr window)
     {
         var cache = new CacheRequest { TreeScope = TreeScope.Element };
         cache.Add(AutomationElement.NameProperty);
@@ -25,8 +53,15 @@ public static class ScreenReader
         cache.Add(ValuePattern.Pattern);
         cache.Add(ValuePattern.ValueProperty);
         cache.Add(TextPattern.Pattern);
+        cache.Add(AutomationElement.BoundingRectangleProperty);
 
         var text = new StringBuilder();
+        var blocks = new List<Box>();
+        var named = new List<(string Text, Box Box)>();
+        var documents = new List<TextPatternRange>();
+        var frame = System.Windows.Rect.Empty;
+        Box Place(System.Windows.Rect r) =>
+            new((int)(r.Left - frame.Left), (int)(r.Top - frame.Top), (int)(r.Right - frame.Left), (int)(r.Bottom - frame.Top));
         using (cache.Activate())
         {
             var walker = TreeWalker.ControlViewWalker;
@@ -39,6 +74,8 @@ public static class ScreenReader
                 {
                     if (element.Cached.IsOffscreen) continue;
                     if (element.Cached.IsPassword) continue;
+                    var bounds = element.Cached.BoundingRectangle;
+                    if (seen == 0) frame = bounds;
                     // A browser's page says where it came from. Ours is passed over, wherever it is shown.
                     if (element.Cached.ControlType == ControlType.Document && element.TryGetCachedPattern(ValuePattern.Pattern, out var page)
                         && OurSite(((ValuePattern)page).Cached.Value)) continue;
@@ -46,12 +83,27 @@ public static class ScreenReader
                     if (element.TryGetCachedPattern(TextPattern.Pattern, out var t))
                     {
                         // Only the part on screen, not a whole long document.
-                        foreach (var range in ((TextPattern)t).GetVisibleRanges()) text.AppendLine(range.GetText(MaxDocumentChars));
+                        foreach (var range in ((TextPattern)t).GetVisibleRanges())
+                        {
+                            text.AppendLine(range.GetText(MaxDocumentChars));
+                            documents.Add(range);
+                            // One rectangle for each line on screen.
+                            if (!frame.IsEmpty) blocks.AddRange(range.GetBoundingRectangles().Select(Place));
+                        }
                         continue;
                     }
-                    if (element.TryGetCachedPattern(ValuePattern.Pattern, out var v)) text.AppendLine(((ValuePattern)v).Cached.Value);
-                    for (var child = walker.GetFirstChild(element, cache); child != null; child = walker.GetNextSibling(child, cache))
+                    var value = element.TryGetCachedPattern(ValuePattern.Pattern, out var v) ? ((ValuePattern)v).Cached.Value : null;
+                    if (value != null) text.AppendLine(value);
+                    var children = 0;
+                    for (var child = walker.GetFirstChild(element, cache); child != null; child = walker.GetNextSibling(child, cache), children++)
                         queue.Enqueue(child);
+                    // The things themselves are drawn, not what holds them.
+                    if (seen > 0 && children == 0 && !frame.IsEmpty && !bounds.IsEmpty)
+                    {
+                        blocks.Add(Place(bounds));
+                        // A box's own words are its value, not its name.
+                        named.Add(($"{element.Cached.Name}\n{value}", Place(bounds)));
+                    }
                 }
                 catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException)
                 {
@@ -59,6 +111,22 @@ public static class ScreenReader
                 }
             }
         }
-        return text.ToString();
+        Box? Find(string word)
+        {
+            var matcher = new Matcher([new Word(word, 1)]);
+            foreach (var (name, box) in named)
+                if (matcher.Count(name).Count > 0) return box;
+            foreach (var document in documents)
+            {
+                try
+                {
+                    var hit = (document.FindText(word, false, true) ?? LineWith(document, matcher))?.GetBoundingRectangles();
+                    if (hit is { Length: > 0 } && !frame.IsEmpty) return Place(hit[0]);
+                }
+                catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            }
+            return null;
+        }
+        return new Shown(text.ToString(), frame.IsEmpty ? 0 : (int)frame.Width, frame.IsEmpty ? 0 : (int)frame.Height, blocks, Find);
     }
 }

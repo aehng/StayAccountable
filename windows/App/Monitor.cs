@@ -104,16 +104,19 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         GetWindowThreadProcessId(window, out var process);
         if (process == Environment.ProcessId) return;
         var app = AppName(process);
-        var found = matcher.Count(ScreenReader.Read(window));
+        var shown = ScreenReader.Look(window);
+        var found = matcher.Count(shown.Text);
         // Every word is noted, so that the same ones do not start another entry for a minute.
         var fresh = found.Keys.Count(w => repeats.Allow(w.Text, app)) > 0;
         if (open is { } previous && previous.App != app) Record();
-        if (open == null && fresh) open = (app, new ScreenEntry(), DateTime.UtcNow);
+        // Words are placed on the sketch only when it is first drawn; later the window may have scrolled.
+        var first = open == null && fresh;
+        if (first) open = (app, new ScreenEntry { Sketch = shown.Sketch }, DateTime.UtcNow);
         if (open is not { } current || current.App != app) return;
         foreach (var (word, times) in found)
         {
             if (current.Entry.Has(word.Text)) current.Entry.Seen(word.Text, times);
-            else current.Entry.Add(word.Text, word.Severity, times);
+            else current.Entry.Add(word.Text, word.Severity, times, first ? shown.Spot(word.Text) : null);
         }
     }
 
@@ -124,7 +127,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         open = null;
         var items = done.Entry.Items;
         outbox.Add(Event.Detection(store.DeviceId, done.Entry.Lead, done.Entry.Severity, done.App,
-            items.Count > 1 || items[0].Count > 1 ? items : null));
+            items.Count > 1 || items[0].Count > 1 ? items : null, done.Entry.Sketch, items[0].Spot));
     }
 
     private static string AppName(uint process)

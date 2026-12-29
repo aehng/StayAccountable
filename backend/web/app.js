@@ -350,10 +350,11 @@ function sketchCard(event) {
   const sketch = sketchOf(event.sketch);
   if (!sketch) return null;
   const place = (b) => `left:${b.x / 0.64}%;top:${b.y / 0.64}%;width:${b.w / 0.64}%;height:${b.h / 0.64}%`;
-  const spots = (event.items ?? [event]).map((i) => [spotOf(i.spot), i.snippet]).filter(([spot]) => spot);
+  // A computer records no snippet, so the word itself marks the place.
+  const spots = (event.items ?? [event]).map((i) => [spotOf(i.spot), i.snippet || i.word]).filter(([spot]) => spot);
   return card(
     muted('The screen at the first find. Grey shapes are other things, with nothing in them.'),
-    h('div', { class: 'sketch', style: `aspect-ratio:1/${sketch.tall}` },
+    h('div', { class: sketch.tall < 1 ? 'sketch wide' : 'sketch', style: `aspect-ratio:1/${sketch.tall}` },
       sketch.blocks.map((b) => h('i', { style: place(b) })),
       // Narrow things, such as a button, are widened enough to read.
       spots.map(([b, text]) => h('span', { style: `left:${Math.min(b.x, 40) / 0.64}%;top:${b.y / 0.64}%;width:${Math.max(b.w, 24) / 0.64}%;height:${b.h / 0.64}%` }, text ?? ''))),

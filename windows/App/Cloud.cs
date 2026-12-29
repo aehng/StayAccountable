@@ -28,13 +28,13 @@ public record FirebaseConfig(string ProjectId, string ApiKey, string AuthUrl, st
 public record Session(string Uid, string Email, string RefreshToken);
 
 /// <summary>One record under users/{uid}/events. The id is chosen here so a resend cannot duplicate it.</summary>
-public record Event(string Id, string Kind, string DeviceId, long At, string? Status, string? Word, int Severity, string? App, List<Item>? Items = null)
+public record Event(string Id, string Kind, string DeviceId, long At, string? Status, string? Word, int Severity, string? App, List<Item>? Items = null, string? Sketch = null, string? Spot = null)
 {
     private static string NewId() => Guid.NewGuid().ToString("N");
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public static Event StatusChange(string device, string status) => new(NewId(), "status", device, Now(), status, null, 0, null);
-    public static Event Detection(string device, string word, int severity, string app, List<Item>? items = null) =>
-        new(NewId(), "detection", device, Now(), null, word, severity, app, items);
+    public static Event Detection(string device, string word, int severity, string app, List<Item>? items = null, string? sketch = null, string? spot = null) =>
+        new(NewId(), "detection", device, Now(), null, word, severity, app, items, sketch, spot);
 }
 
 /// <summary>Google matched an email account that Firebase will not join by itself: its password proves whose it is.</summary>
@@ -219,12 +219,13 @@ public class Cloud(FirebaseConfig config, Session? session = null)
             fields["word"] = Text(e.Word);
             fields["severity"] = Number(e.Severity);
             fields["app"] = Text(e.App ?? "");
-            if (e.Items != null) fields["items"] = List(e.Items.Select(i => new JsonObject
+            if (e.Sketch != null) fields["sketch"] = Text(e.Sketch);
+            if (e.Spot != null) fields["spot"] = Text(e.Spot);
+            if (e.Items != null) fields["items"] = List(e.Items.Select(i =>
             {
-                ["mapValue"] = new JsonObject
-                {
-                    ["fields"] = new JsonObject { ["word"] = Text(i.Word), ["severity"] = Number(i.Severity), ["count"] = Number(i.Count) },
-                },
+                var item = new JsonObject { ["word"] = Text(i.Word), ["severity"] = Number(i.Severity), ["count"] = Number(i.Count) };
+                if (i.Spot != null) item["spot"] = Text(i.Spot);
+                return new JsonObject { ["mapValue"] = new JsonObject { ["fields"] = item } };
             }));
         }
         return Commit(Update($"users/{Uid}/events/{e.Id}", fields, serverTime: "createdAt", mustBeNew: true));
