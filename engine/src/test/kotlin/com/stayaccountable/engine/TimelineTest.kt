@@ -74,4 +74,22 @@ class TimelineTest {
         val week = Timeline.week(listOf(status("a", "access_lost", 10 * DAY + 12 * H)), now, TimeZone.getTimeZone("UTC"))
         assertEquals(Mark("a", 0.5f, 21f / 24, null), week.last().marks.single())
     }
+
+    @Test fun `time still to come is not drawn as covered`() {
+        val week = Timeline.week(listOf(status("m", "interrupted", 5 * DAY, 5 * DAY - H)), now, TimeZone.getTimeZone("UTC"))
+        assertEquals(0f to 1f, week[5].from to week[5].to)
+        assertEquals(0f to 21f / 24, week.last().from to week.last().to)
+    }
+
+    @Test fun `days before monitoring first started are blank`() {
+        val week = Timeline.week(listOf(status("m", "monitoring", 9 * DAY + 12 * H)), now, TimeZone.getTimeZone("UTC"))
+        assertEquals(week[4].from, week[4].to)
+        assertEquals(0.5f to 1f, week[5].from to week[5].to)
+        assertEquals(0f to 21f / 24, week[6].from to week[6].to)
+    }
+
+    @Test fun `an empty record covers nothing`() {
+        val week = Timeline.week(emptyList(), now, TimeZone.getTimeZone("UTC"))
+        assertEquals(true, week.all { it.from == it.to })
+    }
 }

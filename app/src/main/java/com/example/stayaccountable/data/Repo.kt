@@ -30,6 +30,8 @@ data class Event(
     val items: List<Item> = emptyList(), val picture: Boolean = false,
     val sketch: String = "", val spot: String = "", val score: Double? = null,
     val told: Told? = null,
+    /** What was written with a call for help. */
+    val message: String = "",
 )
 
 /** What the server noted this partner was told about a flag, and why. */
@@ -352,6 +354,7 @@ object Repo {
                 it["context"] as? String, (it["listed"] as? Number)?.toInt(), it["health"] == true,
             )
         },
+        message = doc.getString("message").orEmpty(),
         picture = doc.getBoolean("picture") == true,
         sketch = doc.getString("sketch").orEmpty(),
         spot = doc.getString("spot").orEmpty(),

@@ -39,8 +39,13 @@ class WeekView(context: Context, private val days: List<Day>, private val onPick
             paint.textSize = context.px(13).toFloat()
             paint.textAlign = Paint.Align.LEFT
             canvas.drawText(if (row == days.lastIndex) "Today" else names.format(Date(day.start)), 0f, top + bar * 0.68f, paint)
-            paint.color = context.color(R.color.covered)
+            // Pale for time with nothing to show: before the record starts, and still to come.
+            paint.color = context.color(R.color.mark_low)
             canvas.drawRoundRect(RectF(label, top, width.toFloat(), top + bar), radius, radius, paint)
+            if (day.to > day.from) {
+                paint.color = context.color(R.color.covered)
+                canvas.drawRoundRect(RectF(x(day.from), top, x(day.to), top + bar), radius, radius, paint)
+            }
             for (mark in day.marks) {
                 if (mark.severity == null) {
                     hole.setBounds(x(mark.from).toInt(), top.toInt(), maxOf(x(mark.to), x(mark.from) + context.px(6)).toInt(), (top + bar).toInt())

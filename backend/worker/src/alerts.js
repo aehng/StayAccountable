@@ -24,7 +24,8 @@ export function statusAlert(event, person, deviceName) {
     };
   }
   if (event.kind === 'status' && event.status === 'help') {
-    return { title: `${person} is asking for help`, body: event.message || 'Get in touch when you can.' };
+    // The message stays out of the notification, which can show on a locked screen.
+    return { title: `${person} is asking for help`, body: 'Open StayAccountable to read it, and get in touch.' };
   }
   const what = event.kind === 'status' ? STOPPED[event.status] : undefined;
   if (!what) return null;

@@ -46,6 +46,9 @@ function deviceBreaks(moments) {
 /** Seven days in local time, oldest first, with each mark as fractions of its day. */
 export function week(moments, now) {
   const gaps = breaks(moments);
+  // Known only when the oldest entry is monitoring starting: otherwise older ones may have been cleared away.
+  const oldest = moments.reduce((a, b) => (a == null || b.at < a.at ? b : a), null);
+  const since = oldest && oldest.severity == null && oldest.status === 'monitoring' ? oldest.at : null;
   const today = new Date(now);
   const midnight = (back) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getTime();
   return [6, 5, 4, 3, 2, 1, 0].map((back) => {
@@ -60,6 +63,10 @@ export function week(moments, now) {
     const flags = moments.filter((m) => m.severity != null && m.at >= start && m.at < end)
       .map((m) => ({ id: m.id, from: part(m.at), to: part(m.at), severity: m.severity }))
       .sort((a, b) => a.from - b.from);
-    return { start, marks: [...marks, ...flags] };
+    // Covered only between `from` and `to`: not before the record starts, nor in time still to come.
+    const clamp = (value, max) => Math.min(Math.max(value, 0), max);
+    const to = clamp(part(now), 1);
+    const from = !moments.length ? to : since == null ? 0 : clamp(part(since), to);
+    return { start, marks: [...marks, ...flags], from, to };
   });
 }

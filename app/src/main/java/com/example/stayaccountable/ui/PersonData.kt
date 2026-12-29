@@ -56,6 +56,26 @@ class PersonData(val person: Person, private val changed: () -> Unit) {
     /** The spell without monitoring that is still going on, if any. */
     val missingNow: Break? get() = breaks.lastOrNull { it.end == null }
 
+    fun deviceLabel(id: String) = allDevices.firstOrNull { it.id == id }?.name ?: "a device"
+
+    /** The spells without monitoring that are still going on, one for each device that has one. */
+    val down: List<Break> get() = breaks.filter { it.end == null }
+
+    /** Whether every device is checking in, in a few words. */
+    val status: String get() {
+        val gaps = down
+        if (gaps.isNotEmpty()) {
+            val count = maxOf(devices.size, gaps.size)
+            return if (count > 1) "${gaps.size} of $count devices $MISSING" else MISSING
+        }
+        return when {
+            devices.isEmpty() -> if (record.isEmpty()) "No check-in yet" else "Checking in"
+            devices.size == 1 -> "Checking in"
+            devices.size == 2 -> "Both devices checking in"
+            else -> "All ${devices.size} devices checking in"
+        }
+    }
+
     /** Which device something came from, when there is more than one to tell apart. */
     fun deviceName(id: String) = allDevices.takeIf { it.size > 1 }?.firstOrNull { it.id == id }?.name
 

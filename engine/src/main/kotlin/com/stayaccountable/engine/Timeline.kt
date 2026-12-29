@@ -12,7 +12,11 @@ data class Break(val id: String, val status: String, val start: Long, val end: L
 /** A place on one day's bar, as fractions of the day. A flag has a [severity] and no width. */
 data class Mark(val id: String, val from: Float, val to: Float, val severity: Int?)
 
-data class Day(val start: Long, val marks: List<Mark>)
+/**
+ * One day's bar. It is drawn as covered only between [from] and [to]: not before the record
+ * starts, and not for time that has not happened yet.
+ */
+data class Day(val start: Long, val marks: List<Mark>, val from: Float = 0f, val to: Float = 1f)
 
 object Timeline {
     private val BREAKS = setOf(
@@ -52,8 +56,16 @@ object Timeline {
         return done
     }
 
+    /**
+     * When the record starts, if that is known: a record whose oldest entry is monitoring starting
+     * has nothing before it. Otherwise older entries may have been cleared away, so it is not known.
+     */
+    private fun beginning(moments: List<Moment>): Long? =
+        moments.minByOrNull { it.at }?.takeIf { it.severity == null && it.status == "monitoring" }?.at
+
     fun week(moments: List<Moment>, now: Long, zone: TimeZone): List<Day> {
         val breaks = breaks(moments)
+        val since = beginning(moments)
         val calendar = Calendar.getInstance(zone)
         fun midnight(daysBack: Int): Long {
             calendar.timeInMillis = now
@@ -75,7 +87,13 @@ object Timeline {
             }
             val flags = moments.filter { it.severity != null && it.at >= start && it.at < end }
                 .map { Mark(it.id, part(it.at), part(it.at), it.severity) }
-            Day(start, gaps + flags.sortedBy { it.from })
+            val to = part(now).coerceIn(0f, 1f)
+            val from = when {
+                moments.isEmpty() -> to
+                since == null -> 0f
+                else -> part(since).coerceIn(0f, to)
+            }
+            Day(start, gaps + flags.sortedBy { it.from }, from, to)
         }
     }
 }
