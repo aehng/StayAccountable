@@ -41,7 +41,9 @@ class Matcher(words: List<Word>) {
         return TOKEN.findAll(folded).map { it.value }.toList()
     }
 
-    private fun plain(token: String): List<String> = RUNS.findAll(token).map { it.value }.toList()
+    // A code or random ID, such as part of a web address, is not cut into words.
+    private fun plain(token: String): List<String> =
+        if (DIGITS.findAll(token).count() >= 3) listOf(token) else RUNS.findAll(token).map { it.value }.toList()
 
     private fun lookAlike(token: String): String? {
         val trimmed = token.trim('!')
@@ -55,6 +57,7 @@ class Matcher(words: List<Word>) {
         val MARKS = Regex("\\p{M}+")
         val TOKEN = Regex("[\\p{L}\\p{N}@$!]+")
         val RUNS = Regex("\\p{L}+|\\p{N}+")
+        val DIGITS = Regex("\\p{N}+")
         val LOOK_ALIKES = mapOf(
             '4' to 'a', '@' to 'a', '3' to 'e', '1' to 'i', '!' to 'i',
             '0' to 'o', '5' to 's', '$' to 's', '7' to 't',

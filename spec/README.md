@@ -16,7 +16,8 @@ CSV with a header row, `word,severity` (severity 1 to 10). An entry may be a phr
 
 A hit wholly inside an everyday name or saying ("cum laude", "Ford Escort", "Oral-B") is not counted.
 The list is in both matchers. A look-alike reading is skipped when digits outnumber the other
-characters, so model numbers such as "A55" are left alone.
+characters, so model numbers such as "A55" are left alone. A token with three or more runs of digits
+is a code or ID and is not cut into words.
 
 ## Repeats
 The same word in the same app, and the same website where it is known, is reported once per 60 seconds.

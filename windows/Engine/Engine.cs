@@ -35,6 +35,7 @@ public class Matcher
 {
     private static readonly Regex Token = new(@"[\p{L}\p{N}@$!]+", RegexOptions.Compiled);
     private static readonly Regex Runs = new(@"\p{L}+|\p{N}+", RegexOptions.Compiled);
+    private static readonly Regex Digits = new(@"\p{N}+", RegexOptions.Compiled);
     private static readonly Regex Marks = new(@"\p{M}+", RegexOptions.Compiled);
     private static readonly Dictionary<char, char> LookAlikes = new()
     {
@@ -110,7 +111,9 @@ public class Matcher
         return Token.Matches(folded).Select(m => m.Value).ToList();
     }
 
-    private static IEnumerable<string> Plain(string token) => Runs.Matches(token).Select(m => m.Value);
+    // A code or random ID, such as part of a web address, is not cut into words.
+    private static IEnumerable<string> Plain(string token) =>
+        Digits.Matches(token).Count >= 3 ? new[] { token } : Runs.Matches(token).Select(m => m.Value);
 
     private static string? LookAlike(string token)
     {

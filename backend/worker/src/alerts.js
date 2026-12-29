@@ -32,12 +32,12 @@ export function statusAlert(event, person, deviceName) {
   return { title: `${person} ${what}`, body: `${down}On ${deviceName}.` };
 }
 
-const severityName = (severity) => (severity >= 8 ? 'High' : severity >= 5 ? 'Medium' : 'Low');
+export const severityName = (severity) => (severity >= 8 ? 'High' : severity >= 5 ? 'Medium' : 'Low');
 
 /** Never names the word: the partner reveals it in the app if they want to. */
 export const detectionAlert = (event, person, deviceName) => ({
   title: `${person}: ${event.context === 'picture' ? 'revealing or explicit picture flagged' : event.picture ? 'flagged words and a picture recorded' : 'flagged word recorded'}`,
-  body: `${severityName(event.severity)} severity, in ${event.app || 'an app'}${deviceName ? ` on ${deviceName}` : ''}. Open StayAccountable to review.`,
+  body: `Scored ${event.severity} of 10 (${severityName(event.severity)}) in ${event.app || 'an app'}${deviceName ? ` on ${deviceName}` : ''}. Open StayAccountable to review.`,
 });
 
 export const reminderAlert = (request, person) => ({
@@ -45,10 +45,19 @@ export const reminderAlert = (request, person) => ({
   body: `They asked to leave ${request.name || 'something'} unread. Open StayAccountable to approve or decline.`,
 });
 
+/** What else was flagged in a visit after its alert, sent once when the visit ends. */
+export const followUpAlert = (person, app, more, highest) => ({
+  title: `${person}: ${more} more since then`,
+  body: `Same app (${app || 'an app'}), highest ${highest} of 10. Open StayAccountable to see ${more === 1 ? 'it' : 'them'}.`,
+});
+
 /** One notification for everything saved up since yesterday. */
 export function digestAlert(counts, person) {
   const part = (n, one) => (n ? `${n} ${one}${n === 1 ? '' : 's'}` : null);
-  const parts = [part(counts.high, 'high flag'), part(counts.medium, 'medium flag'), part(counts.low, 'low flag'), part(counts.breaks, 'Missing spell')];
+  // Summaries saved before visits counted each level on its own.
+  const flags = (counts.flags ?? 0) + (counts.high ?? 0) + (counts.medium ?? 0) + (counts.low ?? 0);
+  const highest = counts.highest ? `, highest ${counts.highest} of 10` : '';
+  const parts = [flags ? `${part(flags, 'flag')} that did not alert you${highest}` : null, part(counts.breaks, 'Missing spell')];
   return { title: `${person}: daily summary`, body: `${parts.filter(Boolean).join(', ')}. Open StayAccountable to review.` };
 }
 

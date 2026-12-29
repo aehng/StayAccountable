@@ -180,6 +180,10 @@ test('only the partner sets what notifies them', async () => {
   await assertFails(updateDoc(link('pat'), { alerts: { high: 0 } }));
   await assertFails(updateDoc(link('pat'), { alerts, code: 'x' }));
   await assertSucceeds(updateDoc(link('pat'), { alerts }));
+  for (const preset of ['strict', 'balanced', 'relaxed', 'off']) await assertSucceeds(updateDoc(link('pat'), { preset }));
+  await assertFails(updateDoc(link('pat'), { preset: 'loud' }));
+  await assertFails(updateDoc(link('sam'), { preset: 'off' }));
+  await assertFails(updateDoc(link('pat'), { preset: 'off', code: 'x' }));
 });
 
 test('word weights are set by partners; the person can only suggest', async () => {
