@@ -33,6 +33,10 @@
     <VCRuntime Include="$(MSBuildProgramFiles32)\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT\*140*.dll" />
     <None Include="@(VCRuntime)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- A release without it would not check anything on a PC that lacks a recent one. -->
+  <Target Name="NeedVCRuntime" BeforeTargets="Build" Condition="'$(Configuration)' == 'Release' And '@(VCRuntime)' == ''">
+    <Error Text="No Visual C++ runtime to ship. Build releases on a PC with Visual Studio or its Build Tools." />
+  </Target>
   <Target Name="NeedContextModel" BeforeTargets="Build" Condition="!Exists('../../app/build/context-model/context.onnx')">
     <Error Text="The context model is missing. Run: gradlew :app:fetchModel" />
   </Target>
