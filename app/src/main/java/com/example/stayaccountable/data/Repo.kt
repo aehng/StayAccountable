@@ -1,5 +1,6 @@
 package com.example.stayaccountable.data
 
+import com.stayaccountable.engine.Formula
 import com.stayaccountable.engine.Sensitivity
 import android.annotation.SuppressLint
 import android.content.Context
@@ -27,11 +28,18 @@ data class Event(
     val snippet: String = "", val where: String = "", val context: String = "",
     val id: String = "", val from: Long? = null, val listed: Int? = null, val fine: Boolean = false, val held: Boolean = false, val device: String = "",
     val items: List<Item> = emptyList(), val picture: Boolean = false,
-    val sketch: String = "", val spot: String = "",
+    val sketch: String = "", val spot: String = "", val score: Double? = null,
+    val told: Told? = null,
 )
 
+/** What the server noted this partner was told about a flag, and why. */
+data class Told(val what: String, val preset: String, val why: String?)
+
 /** One of the things found on a screen. */
-data class Item(val word: String, val severity: Int, val count: Int, val snippet: String, val spot: String = "")
+data class Item(
+    val word: String, val severity: Int, val count: Int, val snippet: String, val spot: String = "",
+    val context: String? = null, val listed: Int? = null,
+)
 
 /** A request to leave [target] unread. [approved] is null until a partner decides. */
 data class Allowed(
@@ -156,13 +164,16 @@ object Repo {
      * [detail] holds the snippet, where it sat and the model's label, when there are any. With [request],
      * the match is held for that waiting skip request instead of shown.
      */
-    fun recordDetection(context: Context, word: String, severity: Int, app: String, detail: Map<String, Any>, request: String?) =
-        record(
-            context,
-            mapOf("kind" to "detection", "word" to word, "severity" to severity, "app" to app) + detail +
-                (request?.let { mapOf("request" to it) } ?: emptyMap()),
-            into = if (request == null) "events" else "held",
-        )
+    fun recordDetection(
+        context: Context, word: String, severity: Int, app: String, detail: Map<String, Any>, request: String?,
+        at: Long = System.currentTimeMillis(),
+    ) = record(
+        context,
+        mapOf("kind" to "detection", "word" to word, "severity" to severity, "app" to app) + detail +
+            (request?.let { mapOf("request" to it) } ?: emptyMap()),
+        into = if (request == null) "events" else "held",
+        at = at,
+    )
 
     fun recordUsage(context: Context, app: String, from: Long, to: Long) =
         me()?.collection("usage")?.add(
@@ -250,11 +261,15 @@ object Repo {
     fun watchProfile(owner: String, onChange: (name: String, phone: String) -> Unit): ListenerRegistration =
         userDoc(owner).addSnapshotListener { doc, _ -> doc?.let { onChange(it.getString("name").orEmpty(), it.getString("phone").orEmpty()) } }
 
-    /** My own choices about [owner]'s alerts. */
-    fun watchMyAlerts(owner: String, onChange: (Map<String, Int>) -> Unit): ListenerRegistration =
+    /** My own choices about [owner]'s alerts: the preset for flags, and the older per-kind choices. */
+    fun watchMyAlerts(owner: String, onChange: (preset: String, alerts: Map<String, Int>) -> Unit): ListenerRegistration =
         userDoc(owner).collection("partners").document(uid.orEmpty()).addSnapshotListener { doc, _ ->
             val saved = doc?.get("alerts") as? Map<*, *>
-            onChange(ALERT_DEFAULTS.mapValues { (kind, fallback) -> (saved?.get(kind) as? Number)?.toInt() ?: fallback })
+            val alerts = ALERT_DEFAULTS.mapValues { (kind, fallback) -> (saved?.get(kind) as? Number)?.toInt() ?: fallback }
+            // As the server reads it: every level set to never, before presets, means off.
+            val off = listOf("high", "medium", "low").all { alerts[it] == 2 }
+            val preset = doc?.getString("preset")?.takeIf { name -> Formula.PRESETS.any { it.first == name } }
+            onChange(preset ?: if (off) "off" else "balanced", alerts)
         }
 
     fun watchSuggestions(owner: String, onChange: (List<Suggestion>) -> Unit): ListenerRegistration =
@@ -272,6 +287,9 @@ object Repo {
         userDoc(owner).collection("partners").document(uid.orEmpty()).update("seenAt", FieldValue.serverTimestamp())
             .addOnSuccessListener { prefs.edit().putLong(owner, now).apply() }
     }
+
+    fun setPreset(owner: String, preset: String) =
+        userDoc(owner).collection("partners").document(uid.orEmpty()).update("preset", preset)
 
     /** What notifies me about [owner]: per kind, 0 right away, 1 daily summary, 2 never. */
     fun setAlerts(owner: String, alerts: Map<String, Int>) =
@@ -295,11 +313,13 @@ object Repo {
 
     fun recordStatus(context: Context, status: String) = record(context, mapOf("kind" to "status", "status" to status))
 
-    private fun record(context: Context, fields: Map<String, Any>, into: String = "events"): Task<DocumentReference>? =
+    private fun record(
+        context: Context, fields: Map<String, Any>, into: String = "events", at: Long = System.currentTimeMillis(),
+    ): Task<DocumentReference>? =
         me()?.collection(into)?.add(
             fields + mapOf(
                 "deviceId" to deviceId(context),
-                "at" to System.currentTimeMillis(),
+                "at" to at,
                 "createdAt" to FieldValue.serverTimestamp(),
             ),
         )
@@ -328,11 +348,15 @@ object Repo {
             Item(
                 it["word"] as? String ?: "", (it["severity"] as? Number)?.toInt() ?: 0,
                 (it["count"] as? Number)?.toInt() ?: 1, it["snippet"] as? String ?: "", it["spot"] as? String ?: "",
+                it["context"] as? String, (it["listed"] as? Number)?.toInt(),
             )
         },
         picture = doc.getBoolean("picture") == true,
         sketch = doc.getString("sketch").orEmpty(),
         spot = doc.getString("spot").orEmpty(),
+        told = ((doc.get("alerts") as? Map<*, *>)?.get(uid) as? Map<*, *>)?.let {
+            Told(it["what"] as? String ?: "", it["preset"] as? String ?: "balanced", it["why"] as? String)
+        },
     )
 
     fun watchDevices(owner: String, onChange: (List<Device>) -> Unit): ListenerRegistration =

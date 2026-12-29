@@ -10,6 +10,7 @@ import {
 import { getMessaging, getToken, isSupported } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-messaging.js';
 import { installGuide } from './install.js';
 import { appTotals, breaks, week } from './timeline.js';
+import { PRESETS, VISITS, arithmetic, context as contextName, presetOf, roles, rule, why } from './formula.js';
 import { BUTTON, CARD, FIELD, PICTURE, PLAIN, sketchOf, spotOf } from './sketch.js';
 
 // The word for a stretch without monitoring. Kept in one place: it has been changed before.
@@ -131,7 +132,7 @@ const state = { people: new Map(), myPhone: '', filter: 0, wordsOf: null, find: 
 let stops = [];
 
 function watchPerson(uid, email) {
-  const data = { uid, email, events: [], held: new Map(), devices: [], allDevices: [], allowed: [], usage: [], words: new Map(), suggestions: [], pictureLevel: 'high', name: '', phone: '', alerts: ALERT_DEFAULTS, stops: [] };
+  const data = { uid, email, events: [], held: new Map(), devices: [], allDevices: [], allowed: [], usage: [], words: new Map(), suggestions: [], preset: 'balanced', pictureLevel: 'high', name: '', phone: '', alerts: ALERT_DEFAULTS, stops: [] };
   const listen = (ref, apply) => data.stops.push(onSnapshot(ref, (snapshot) => { apply(snapshot); render(); }, failed));
   const at = (name) => collection(db, 'users', uid, name);
   const docs = (snapshot) => snapshot.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
@@ -143,7 +144,7 @@ function watchPerson(uid, email) {
   listen(at('words'), (s) => { data.words = new Map(docs(s).map((d) => [d.id, d.severity])); });
   listen(at('suggestions'), (s) => { data.suggestions = docs(s); });
   listen(doc(db, 'users', uid, 'settings', 'pictures'), (s) => { data.pictureLevel = PICTURE_LEVELS.some(([key]) => key === s.data()?.level) ? s.data().level : 'high'; });
-  listen(doc(db, 'users', uid, 'partners', auth.currentUser.uid), (s) => { data.alerts = { ...ALERT_DEFAULTS, ...s.data()?.alerts }; });
+  listen(doc(db, 'users', uid, 'partners', auth.currentUser.uid), (s) => { data.alerts = { ...ALERT_DEFAULTS, ...s.data()?.alerts }; data.preset = presetOf(s.data()); });
   listen(at('allowed'), (s) => {
     data.allowed = docs(s);
     for (const request of data.allowed) {
@@ -370,6 +371,25 @@ function sketchCard(event) {
   );
 }
 
+// What made up the score and, when the server noted it, why this partner was or was not alerted.
+// Words are named only once [shown].
+function formulaCards(event, shown) {
+  const recorded = event.items?.length ? event.items : [event];
+  const parts = recorded.map((i) => ({ ...i }));
+  const told = event.alerts?.[auth.currentUser.uid];
+  const label = (p) => (p.context === 'picture' ? 'A picture' : shown ? `“${p.word}”` : 'A listed word');
+  return [
+    card(
+      h('b', {}, `What made up the score: ${event.severity} of 10`),
+      roles(parts).map(([p, role]) => h('p', {}, `${label(p)}: ${p.severity}, ${role}. `,
+        h('span', { class: 'muted' }, `${contextName(p.context)}${p.listed != null && p.listed !== p.severity ? `, listed as ${p.listed}` : ''}.`))),
+      muted(arithmetic(parts)),
+      muted('High is 8 or more, Medium 5 to 7, Low under 5.'),
+    ),
+    told && card(h('b', {}, told.what === 'now' ? 'Why you were alerted' : 'Why you were not alerted'), muted(why(told))),
+  ];
+}
+
 function flagScreen(data, id) {
   const event = record(data).find((e) => e.id === id);
   if (!event) return [muted('This entry is no longer in the record.')];
@@ -382,11 +402,12 @@ function flagScreen(data, id) {
       h('h1', {}, `${tag[1]} picture in ${event.app}`),
       muted(`${dayName(event.at)} at ${clock(event.at)}${onDevice(data, event.deviceId)}. The phone judged what was on screen to be revealing or explicit. Swimwear and underwear, such as in a shop, can set this off.`),
       card(muted(`No picture was saved or sent. ${event.sketch ? 'The sketch below shows only where things sat.' : 'There is nothing to show beyond the app and the time.'}`)),
+      ...formulaCards(event, false),
       sketchCard(event),
       fine,
     ];
   }
-  const moved = event.listed != null && event.listed !== event.severity;
+  const moved = event.listed != null && severityTag(event.listed)[1] !== tag[1];
   const shown = state.revealed === id;
   return [
     h('h1', {}, `${tag[1]} ${what(event)} in ${event.app}`),
@@ -400,6 +421,7 @@ function flagScreen(data, id) {
       ? event.items.flatMap((i) => [h('b', { style: 'font-size:18px' }, `${i.word}${times(i)} · ${severityTag(i.severity)[1]}`), i.snippet && h('span', {}, i.snippet)])
       : [h('b', { style: 'font-size:18px' }, event.word), h('span', {}, event.snippet ?? '')]), event.where && muted(`On screen: ${event.where}`))
       : button(event.items?.length > 1 ? 'Tap to show what was found' : 'Tap to show the word', () => { state.revealed = id; render(); }, 'outlined'),
+    ...formulaCards(event, shown),
     shown && sketchCard(event),
     fine,
     muted('At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. No picture is taken.'),
@@ -502,12 +524,20 @@ function wordsSection(data) {
 }
 
 function alertsScreen(data) {
-  const save = (kind, choice) => attempt(updateDoc(doc(db, 'users', data.uid, 'partners', auth.currentUser.uid), { alerts: { ...data.alerts, [kind]: choice } }));
+  const link = () => doc(db, 'users', data.uid, 'partners', auth.currentUser.uid);
+  const save = (field) => attempt(updateDoc(link(), field));
   return [
     h('h1', {}, 'Alerts to you'),
-    [['high', 'High word'], ['medium', 'Medium word'], ['low', 'Low word'], ['breaks', `Any ${MISSING} spell`]].map(([kind, label]) => card(
-      h('b', {}, label), choices(['Right away', 'Daily summary', 'Never'], data.alerts[kind], (choice) => save(kind, choice)),
-    )),
+    card(
+      h('b', {}, 'Flags'),
+      choices(PRESETS.map(([, name]) => name), PRESETS.findIndex(([key]) => key === data.preset), (i) => save({ preset: PRESETS[i][0] })),
+      h('p', {}, rule(data.preset)),
+      data.preset !== 'off' && muted(VISITS),
+    ),
+    card(
+      h('b', {}, `Any ${MISSING} spell`),
+      choices(['Right away', 'Daily summary', 'Never'], data.alerts.breaks, (choice) => save({ alerts: { ...data.alerts, breaks: choice } })),
+    ),
     muted('Skip requests and calls for help always notify you.'),
   ];
 }

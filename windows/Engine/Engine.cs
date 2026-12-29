@@ -34,13 +34,23 @@ public static class WordList
 public class Matcher
 {
     private static readonly Regex Token = new(@"[\p{L}\p{N}@$!]+", RegexOptions.Compiled);
-    private static readonly Regex Letters = new(@"\p{L}+", RegexOptions.Compiled);
+    private static readonly Regex Runs = new(@"\p{L}+|\p{N}+", RegexOptions.Compiled);
+    private static readonly Regex Digits = new(@"\p{N}+", RegexOptions.Compiled);
     private static readonly Regex Marks = new(@"\p{M}+", RegexOptions.Compiled);
     private static readonly Dictionary<char, char> LookAlikes = new()
     {
         ['4'] = 'a', ['@'] = 'a', ['3'] = 'e', ['1'] = 'i', ['!'] = 'i',
         ['0'] = 'o', ['5'] = 's', ['$'] = 's', ['7'] = 't',
     };
+
+    // Everyday names and sayings. The Kotlin engine holds the same list.
+    private static readonly string[][] Innocent = new[]
+    {
+        "bj s wholesale", "bj s club", "bj s restaurant", "bj s brewhouse", "cum laude", "ford escort",
+        "police escort", "military escort", "armed escort", "escort mission", "oral b", "oral history",
+        "oral surgery", "oral health", "oral hygiene", "naked eye", "cumming ga", "cumming georgia",
+        "cock a doodle", "blue tit", "blue tits",
+    }.Select(phrase => phrase.Split(' ')).ToArray();
 
     // Keyed by the entry's plain tokens joined with spaces.
     private readonly Dictionary<string, Word> entries = new();
@@ -73,6 +83,11 @@ public class Matcher
     private Dictionary<Word, int> Scan(List<string> stream)
     {
         var found = new Dictionary<Word, int>();
+        // A match wholly inside an everyday name or saying, such as "cum laude", is not counted.
+        var innocent = new List<(int From, int To)>();
+        foreach (var phrase in Innocent)
+            for (var at = 0; at + phrase.Length <= stream.Count; at++)
+                if (stream.Skip(at).Take(phrase.Length).SequenceEqual(phrase)) innocent.Add((at, at + phrase.Length - 1));
         for (var start = 0; start < stream.Count; start++)
         {
             var key = new StringBuilder();
@@ -80,7 +95,8 @@ public class Matcher
             {
                 if (end > start) key.Append(' ');
                 key.Append(stream[end]);
-                if (entries.TryGetValue(key.ToString(), out var word)) found[word] = found.GetValueOrDefault(word) + 1;
+                if (entries.TryGetValue(key.ToString(), out var word) && !innocent.Any(i => start >= i.From && end <= i.To))
+                    found[word] = found.GetValueOrDefault(word) + 1;
             }
         }
         return found;
@@ -95,47 +111,72 @@ public class Matcher
         return Token.Matches(folded).Select(m => m.Value).ToList();
     }
 
-    private static IEnumerable<string> Plain(string token) => Letters.Matches(token).Select(m => m.Value);
+    // A code or random ID, such as part of a web address, is not cut into words.
+    private static IEnumerable<string> Plain(string token) =>
+        Digits.Matches(token).Count >= 3 ? new[] { token } : Runs.Matches(token).Select(m => m.Value);
 
     private static string? LookAlike(string token)
     {
         var trimmed = token.Trim('!');
         if (!trimmed.Any(char.IsLetter)) return null;
+        // Model numbers such as "A55" are not disguised words: digits do not outnumber the rest.
+        if (trimmed.Count(char.IsDigit) * 2 > trimmed.Length) return null;
         return string.Concat(trimmed.Select(c => LookAlikes.GetValueOrDefault(c, c)));
     }
 }
 
-/// <summary>Reports the same word in the same app at most once per window.</summary>
+/// <summary>Reports the same word in the same app and website at most once per window.</summary>
 public class RepeatFilter(long windowMs = 60_000, Func<long>? clock = null)
 {
     private readonly Func<long> now = clock ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-    private readonly Dictionary<(string, string), long> last = new();
+    private readonly Dictionary<(string, string, string?), long> last = new();
 
-    public bool Allow(string word, string app)
+    public bool Allow(string word, string app, string? site = null)
     {
         var time = now();
-        if (last.TryGetValue((word, app), out var previous) && time - previous >= 0 && time - previous < windowMs) return false;
-        last[(word, app)] = time;
+        if (last.TryGetValue((word, app, site), out var previous) && time - previous >= 0 && time - previous < windowMs) return false;
+        last[(word, app, site)] = time;
         return true;
     }
 }
 
-public record Item(string Word, int Severity, int Count, string? Spot = null);
+/// <summary>How context changes a match, as the phone's Severity does.</summary>
+public static class Severity
+{
+    public static int InContext(int severity, string? label) => label switch
+    {
+        "likely" => Math.Max(severity, 8),
+        "harmless" => severity >= 8 ? 5 : severity >= 5 ? 3 : severity,
+        _ => severity,
+    };
+}
+
+/// <summary>One thing found on a screen. <see cref="Listed"/> is the word list's level before context.</summary>
+public record Item(
+    string Word, int Severity, int Count, string? Spot = null, string? Snippet = null, string? Where = null,
+    string? Context = null, double? Score = null, int? Listed = null);
 
 /// <summary>
 /// Everything found on one screen, recorded as one entry. It scores the strongest item, plus half the
-/// second and a quarter of the third, up to 10. A repeat adds nothing.
+/// second and a quarter of the third, up to 10. A repeat adds nothing, and neither does an item judged
+/// harmless unless it is the strongest thing there.
 /// </summary>
 public class ScreenEntry
 {
+    public const string PictureWord = "picture";
     private readonly Dictionary<string, Item> found = new();
 
     public bool Has(string word) => found.ContainsKey(word);
 
+    public bool HasPicture => Has(PictureWord);
+
     /** The window as it was at the first find, as Sketch writes it. */
     public string? Sketch { get; set; }
 
-    public void Add(string word, int severity, int count, string? spot = null) => found[word] = new Item(word, severity, count, spot);
+    public void Add(
+        string word, int severity, int count, string? spot = null, string? snippet = null, string? where = null,
+        string? context = null, double? score = null, int? listed = null) =>
+        found[word] = new Item(word, severity, count, spot, snippet, where, context, score, listed);
 
     /** Read again: the count is the most seen at once. */
     public void Seen(string word, int count)
@@ -143,17 +184,39 @@ public class ScreenEntry
         if (found.TryGetValue(word, out var item)) found[word] = item with { Count = Math.Max(item.Count, count) };
     }
 
+    /** Several checks of the same screen are one item, at the surest of them. */
+    public void Picture(int severity, double score)
+    {
+        var before = found.GetValueOrDefault(PictureWord);
+        var checks = (before?.Count ?? 0) + 1;
+        found[PictureWord] = before == null || severity > before.Severity
+            ? new Item(PictureWord, severity, checks, Context: PictureWord, Score: score)
+            : before with { Count = checks };
+    }
+
     public List<Item> Items => found.Values.OrderByDescending(i => i.Severity).ToList();
 
-    public string Lead => Items[0].Word;
+    /** The strongest word, or the picture when that is all there is. */
+    public string Lead => (Items.FirstOrDefault(i => i.Word != PictureWord) ?? Items[0]).Word;
 
     public int Severity
     {
         get
         {
             var ranked = Items;
-            var quarters = ranked.Take(3).Select((item, place) => item.Severity * (4 >> place)).Sum();
+            if (ranked.Count == 0) return 0;
+            var more = ranked.Skip(1).Where(i => i.Context != "harmless").ToList();
+            var quarters = ranked[0].Severity * 4 + (more.Count > 0 ? more[0].Severity * 2 : 0) + (more.Count > 1 ? more[1].Severity : 0);
             return Math.Min(quarters / 4, 10);
         }
     }
+}
+
+/** Flagged screens in the same app, less than five minutes apart, are one visit. As the phone's Visit. */
+public record Visit(string Id, long Last)
+{
+    public const long GapMs = 5 * 60 * 1000;
+
+    public static Visit Next(Visit? previous, long at, Func<string> id) =>
+        previous != null && at - previous.Last >= 0 && at - previous.Last < GapMs ? previous with { Last = at } : new Visit(id(), at);
 }

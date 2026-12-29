@@ -1,15 +1,16 @@
 package com.stayaccountable.engine
 
-/** Reports the same word in the same app at most once per [windowMs]. */
+/** Reports the same word in the same app and website at most once per [windowMs]. */
 class RepeatFilter(private val windowMs: Long = 60_000, private val clock: () -> Long = System::currentTimeMillis) {
-    private val last = HashMap<Pair<String, String>, Long>()
+    private val last = HashMap<Triple<String, String, String?>, Long>()
 
     @Synchronized
-    fun allow(word: String, app: String): Boolean {
+    fun allow(word: String, app: String, site: String? = null): Boolean {
         val now = clock()
-        val previous = last[word to app]
+        val key = Triple(word, app, site)
+        val previous = last[key]
         if (previous != null && now - previous in 0 until windowMs) return false
-        last[word to app] = now
+        last[key] = now
         return true
     }
 }

@@ -58,7 +58,9 @@ Each line is expected label, model label, score and milliseconds. Detection even
 `users/{uid}/held/{id}`: a detection plus `request`. Written instead of an event while that request is waiting. A partner can read it only if the request was declined or withdrawn. The worker deletes it on approval.
 `users/{uid}/words/{word}`: `severity` 0 to 10 (0 is off), `by`, `updatedAt`, written by partners. `users/{uid}/suggestions/{word}`: `severity`, `reason`, `createdAt` from the owner.
 On a detection, `severity` is after context; `listed` is the list's level when it was lowered. Partners may add `fineAt`, `fineBy`.
-`partners/{partnerUid}.alerts`: `high`, `medium`, `low`, `breaks`, each 0 (right away), 1 (daily summary, collected in `digests/` by the worker) or 2 (never), set by that partner. Default 0, 1, 2, 0. `returnCode`: an invite the partner made so the link goes both ways.
+`partners/{partnerUid}.preset`: `strict`, `balanced` (default), `relaxed` or `off`, set by that partner, says when flags alert them (`worker/src/visits.js`). `partners/{partnerUid}.alerts.breaks`: 0 (right away), 1 (daily summary, collected in `digests/` by the worker) or 2 (never), for Missing spells; the `high`, `medium` and `low` keys are only read to treat an old all-never choice as `off`.
+Flags carry `visit`, a random ID shared by screens of one visit, and the worker adds `alerts.{partnerUid}` (`what`, `preset`, `why`). Open visits are in `visits/` (server only).
+`returnCode`: an invite the partner made so the link goes both ways.
 `users/{uid}.phone`: optional, for partners to call or text. `status` events `help` (with `message`) and `watch_only`.
 `users/{uid}/stats/{day}`: `high`, `medium`, `low`, `breaks`, `breakMinutes`, `appMinutes`, in UTC days, written by the worker as it deletes records (`worker/src/retention.js`). `partners/{partnerUid}.seenAt` drives it. `plans/{uid}.keepHistory` (set in the Firebase console) keeps everything.
 `users/{uid}/usage`: `app`, `from`, `to`. A long stretch is written every 10 minutes.

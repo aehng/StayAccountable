@@ -22,6 +22,15 @@ class ScreenEntry {
         found[word] = Item(word, severity, listed, count, detail)
     }
 
+    fun isHarmless(word: String) = found[word]?.harmless == true
+
+    /** Another use of a word judged harmless: it takes over if it counts for more, or is not harmless. */
+    fun offer(word: String, severity: Int, listed: Int, detail: Map<String, Any>) {
+        val item = found[word] ?: return
+        val better = severity > item.severity || (item.harmless && detail["context"] != "harmless" && severity == item.severity)
+        if (better) found[word] = Item(word, severity, listed, item.count, detail)
+    }
+
     /** Read again: the count is the most seen at once, so scrolling and re-reading do not inflate it. */
     fun seen(word: String, count: Int) {
         found[word]?.let { it.count = maxOf(it.count, count) }

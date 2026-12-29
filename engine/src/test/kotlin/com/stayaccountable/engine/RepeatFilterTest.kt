@@ -9,6 +9,13 @@ class RepeatFilterTest {
     private val filter = RepeatFilter(windowMs = 60_000) { now }
 
     @Test
+    fun `another website in the same app is counted apart`() {
+        assertTrue(filter.allow("cat", "chrome", "a.com"))
+        assertTrue(filter.allow("cat", "chrome", "b.com"))
+        assertFalse(filter.allow("cat", "chrome", "a.com"))
+    }
+
+    @Test
     fun `same word in same app is reported once per window`() {
         assertTrue(filter.allow("cat", "chrome"))
         now += 59_999

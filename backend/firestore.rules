@@ -108,12 +108,15 @@ service cloud.firestore {
         allow update: if isUser(uid)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['removedAt'])
           && request.resource.data.removedAt == request.time;
-        // What notifies this partner, per kind: 0 right away, 1 in a daily summary, 2 never.
+        // When flags alert this partner: a preset, or off.
+        // What notifies this partner about Missing spells (breaks): 0 right away, 1 daily, 2 never.
         // And seenAt, when they last looked at the record, which starts its clock for deletion.
         allow update: if isUser(partnerUid)
           && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['alerts'])
               && request.resource.data.alerts.keys().toSet() == ['high', 'medium', 'low', 'breaks'].toSet()
               && request.resource.data.alerts.values().toSet().difference([0, 1, 2].toSet()).size() == 0)
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['preset'])
+              && request.resource.data.preset in ['strict', 'balanced', 'relaxed', 'off'])
             || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seenAt'])
               && request.resource.data.seenAt == request.time));
         allow delete: if isUser(partnerUid);

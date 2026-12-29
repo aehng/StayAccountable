@@ -44,6 +44,8 @@ import com.stayaccountable.engine.Sites
 import com.stayaccountable.engine.SkipList
 import com.stayaccountable.engine.SkipRequest
 import com.stayaccountable.engine.Trail
+import com.stayaccountable.engine.Visit
+import java.util.UUID
 import com.stayaccountable.engine.WebApp
 import com.stayaccountable.engine.Severity
 import com.stayaccountable.engine.Word
@@ -95,6 +97,10 @@ class MonitorService : AccessibilityService() {
     /** What has been found on the screen in front, waiting a short while for the rest of it. */
     private class Open(val app: String, val site: String?, val label: String, val request: String?) {
         val entry = ScreenEntry()
+        val at = System.currentTimeMillis()
+        lateinit var visit: String
+        // Uses of a word already put to the model, so each is judged once.
+        val judged = HashSet<String>()
         // Words are placed on the sketch only from the first read; later ones may have scrolled.
         var read = false
     }
@@ -227,7 +233,7 @@ class MonitorService : AccessibilityService() {
             val current = open?.takeIf { it.app == app && it.site == site }
             // Alone, a picture starts an entry only now and then. Kept apart by severity, so a faint match
             // does not hide a sure one that follows it. Only that there was one is kept, never the picture.
-            if (current == null && !pictureRepeats.allow("picture$severity", app)) return@look
+            if (current == null && !pictureRepeats.allow("picture$severity", app, site)) return@look
             val into = current ?: start(app, site, appLabel(app)).also { new ->
                 val seen = ArrayList<Seen>()
                 val boxes = ArrayList<Box>()
@@ -235,13 +241,34 @@ class MonitorService : AccessibilityService() {
                 if (!pictured(app, seen)) new.entry.sketch = sketch(boxes)
             }
             into.entry.picture(severity, score.toDouble())
+            keep(into)
         }
     }
 
     private fun start(app: String, site: String?, label: String): Open {
         record()
         worker.postDelayed(close, ENTRY_OPEN_MS)
-        return Open(app, site, label, skips.holding(app, site)).also { open = it }
+        return Open(app, site, label, skips.holding(app, site)).also {
+            it.visit = visitId(app, site, it.at)
+            open = it
+        }
+    }
+
+    /**
+     * A random ID shared by screens of one visit, sent in place of the website's name. Which site it
+     * stands for is kept only on the phone.
+     */
+    private fun visitId(app: String, site: String?, at: Long): String {
+        val prefs = getSharedPreferences("visits", MODE_PRIVATE)
+        val key = "$app ${site.orEmpty()}"
+        val saved = prefs.getString(key, null)?.split(' ')?.let { Visit(it[0], it[1].toLong()) }
+        val visit = Visit.next(saved, at) { UUID.randomUUID().toString() }
+        prefs.edit().apply {
+            // Ended visits are dropped, so no list of sites builds up.
+            for ((other, value) in prefs.all) if (at - (value as String).substringAfter(' ').toLong() >= Visit.GAP_MS) remove(other)
+            putString(key, "${visit.id} ${visit.last}")
+        }.apply()
+        return visit.id
     }
 
     /** Writes the screen's one entry. Recorded for the partner only: a prompt would tell the person what was caught. */
@@ -249,11 +276,18 @@ class MonitorService : AccessibilityService() {
         worker.removeCallbacks(close)
         val done = open ?: return
         open = null
-        val fields = done.entry.fields()
+        val fields = done.entry.fields() + ("visit" to done.visit)
         val word = fields.getValue("word") as String
         val detail = fields - "word" - "severity"
-        Repo.recordDetection(this, word, done.entry.severity, done.label, detail, done.request)
+        Repo.recordDetection(this, word, done.entry.severity, done.label, detail, done.request, done.at)
             ?.addOnFailureListener { Log.w(TAG, "Could not record a flag", it) }
+        PendingEntry.clear(this)
+    }
+
+    /** An entry waits up to 30 seconds, so it is also kept on disk in case the app is killed first. */
+    private fun keep(open: Open) {
+        val uid = Repo.uid ?: return
+        PendingEntry.save(this, uid, open.label, open.entry.severity, open.entry.fields() + ("visit" to open.visit), open.request, open.at)
     }
 
     private fun report(app: String, label: String, seen: List<Seen>, nodes: Int, millis: Long, boxes: List<Box>) {
@@ -262,7 +296,7 @@ class MonitorService : AccessibilityService() {
         val site = siteOf(app, rootInActiveWindow)
         var current = open?.takeIf { it.app == app && it.site == site }
         // Every word is noted, so that the same ones do not start another entry for a minute.
-        val fresh = found.keys.count { repeats.allow(it.word, app) } > 0
+        val fresh = found.keys.count { repeats.allow(it.word, app, site) } > 0
         if (current == null && fresh) {
             current = start(app, site, label)
             // So that a picture on the same screen lands in the same entry.
@@ -274,16 +308,20 @@ class MonitorService : AccessibilityService() {
             current.read = true
             if (current.entry.sketch == null) current.entry.sketch = sketch(boxes)
             for ((word, times) in found) {
-                if (current.entry.has(word.word)) {
+                val known = current.entry.has(word.word)
+                if (known) {
                     current.entry.seen(word.word, times)
-                    continue
+                    // A harmless first use must not speak for a later one.
+                    if (!current.entry.isHarmless(word.word)) continue
                 }
-                val detail = describe(word.word, seen, place = first)
+                val detail = describe(word.word, seen, place = first, current.judged) ?: if (known) continue else emptyMap()
                 judged += "${word.word}:${detail["context"]}:${detail["score"]}"
                 // Explicit context makes it high and harmless context lowers it.
                 val severity = Severity.inContext(word.severity, detail["context"] as? String)
-                current.entry.add(word.word, severity, word.severity, times, detail)
+                if (known) current.entry.offer(word.word, severity, word.severity, detail)
+                else current.entry.add(word.word, severity, word.severity, times, detail)
             }
+            if (current.entry.severity > 0) keep(current)
         }
         Tuning.record(this, label, screen, found.keys.map { it.word } + judged, nodes, millis)
     }
@@ -298,6 +336,7 @@ class MonitorService : AccessibilityService() {
         pictureSensitivity = Sensitivity.HIGH
         matcher = Matcher(baseWords)
         approvalsFor = uid
+        PendingEntry.recover(this, uid)
         approvals = Repo.watchAllowed(uid) { list ->
             skips = SkipList(list.map { SkipRequest(it.id, it.target, it.site, it.approved, it.ended, it.withdrawn) })
         }
@@ -382,20 +421,26 @@ class MonitorService : AccessibilityService() {
         Repo.recordUsage(this, appLabel(session.app), session.from, session.to)
     }
 
-    /** The words around the match, where it sat, and what the on-phone model makes of it. */
-    private fun describe(word: String, seen: List<Seen>, place: Boolean): Map<String, Any> {
+    /**
+     * The words around a match, where it sat, and what the on-phone model makes of it: the most explicit
+     * of the first few uses not judged yet. Null when there is none.
+     */
+    private fun describe(word: String, seen: List<Seen>, place: Boolean, done: MutableSet<String>): Map<String, Any>? {
+        var best: Map<String, Any>? = null
+        var tried = 0
         for (node in seen) {
             val excerpt = Excerpt.around(matcher, word, node.text) ?: continue
+            if (!done.add("$word\n$excerpt")) continue
             val detail = mutableMapOf<String, Any>("snippet" to excerpt, "where" to Trail.of(node.path, node.editable))
             val (width, height) = screen
             if (place) node.box?.let { Sketch.spot(it, width, height) }?.let { detail["spot"] = it }
-            judge.judge(excerpt)?.let {
-                detail["context"] = it.label
-                detail["score"] = it.score.toDouble()
-            }
-            return detail
+            val judgment = judge.judge(excerpt) ?: return best ?: detail
+            detail["context"] = judgment.label
+            detail["score"] = judgment.score.toDouble()
+            if (best == null || judgment.score > best["score"] as Double) best = detail
+            if (judgment.label == "likely" || ++tried == USES_JUDGED) break
         }
-        return emptyMap()
+        return best
     }
 
     private fun collect(node: AccessibilityNodeInfo, above: List<String>, out: MutableList<Seen>, budget: IntArray, boxes: MutableList<Box>) {
@@ -469,6 +514,7 @@ class MonitorService : AccessibilityService() {
         private const val TAG = "MonitorService"
         private const val SYSTEM_UI = "com.android.systemui"
         private const val READ_DELAY_MS = 700L
+        private const val USES_JUDGED = 3
         private const val MAX_NODES = 3000
         private const val PICTURE_EVERY_MS = 4000L
         private const val LOOK_EVERY_MS = 30_000L

@@ -22,9 +22,15 @@ class Matcher(words: List<Word>) {
 
     private fun scan(stream: List<String>): LinkedHashMap<Word, Int> {
         val found = LinkedHashMap<Word, Int>()
+        // A match wholly inside an everyday name or saying, such as "cum laude", is not counted.
+        val innocent = INNOCENT.flatMap { phrase ->
+            (0..stream.size - phrase.size).filter { stream.subList(it, it + phrase.size) == phrase }
+                .map { it until it + phrase.size }
+        }
         for (start in stream.indices) {
             for (end in start + 1..minOf(start + longest, stream.size)) {
-                entries[stream.subList(start, end)]?.let { found[it] = (found[it] ?: 0) + 1 }
+                val word = entries[stream.subList(start, end)] ?: continue
+                if (innocent.none { start in it && end - 1 in it }) found[word] = (found[word] ?: 0) + 1
             }
         }
         return found
@@ -35,21 +41,33 @@ class Matcher(words: List<Word>) {
         return TOKEN.findAll(folded).map { it.value }.toList()
     }
 
-    private fun plain(token: String): List<String> = LETTERS.findAll(token).map { it.value }.toList()
+    // A code or random ID, such as part of a web address, is not cut into words.
+    private fun plain(token: String): List<String> =
+        if (DIGITS.findAll(token).count() >= 3) listOf(token) else RUNS.findAll(token).map { it.value }.toList()
 
     private fun lookAlike(token: String): String? {
         val trimmed = token.trim('!')
         if (trimmed.none(Char::isLetter)) return null
+        // Model numbers such as "A55" are not disguised words: digits do not outnumber the rest.
+        if (trimmed.count(Char::isDigit) * 2 > trimmed.length) return null
         return String(CharArray(trimmed.length) { LOOK_ALIKES[trimmed[it]] ?: trimmed[it] })
     }
 
     private companion object {
         val MARKS = Regex("\\p{M}+")
         val TOKEN = Regex("[\\p{L}\\p{N}@$!]+")
-        val LETTERS = Regex("\\p{L}+")
+        val RUNS = Regex("\\p{L}+|\\p{N}+")
+        val DIGITS = Regex("\\p{N}+")
         val LOOK_ALIKES = mapOf(
             '4' to 'a', '@' to 'a', '3' to 'e', '1' to 'i', '!' to 'i',
             '0' to 'o', '5' to 's', '$' to 's', '7' to 't',
         )
+        // The C# engine holds the same list.
+        val INNOCENT = listOf(
+            "bj s wholesale", "bj s club", "bj s restaurant", "bj s brewhouse", "cum laude", "ford escort",
+            "police escort", "military escort", "armed escort", "escort mission", "oral b", "oral history",
+            "oral surgery", "oral health", "oral hygiene", "naked eye", "cumming ga", "cumming georgia",
+            "cock a doodle", "blue tit", "blue tits",
+        ).map { it.split(' ') }
     }
 }

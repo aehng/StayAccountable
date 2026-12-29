@@ -10,10 +10,12 @@ import androidx.activity.addCallback
 import com.example.stayaccountable.R
 import com.example.stayaccountable.data.ALERT_DEFAULTS
 import com.example.stayaccountable.data.Event
+import com.example.stayaccountable.data.Item
 import com.example.stayaccountable.data.Person
 import com.example.stayaccountable.data.Repo
 import com.stayaccountable.engine.AppSession
 import com.stayaccountable.engine.Break
+import com.stayaccountable.engine.Formula
 import com.stayaccountable.engine.Timeline
 import com.stayaccountable.engine.appTotals
 import java.util.TimeZone
@@ -27,6 +29,7 @@ class PersonActivity : PartnerScreen() {
     private var filter = 0
     private var wordFilter = ""
     private var alerts: Map<String, Int> = ALERT_DEFAULTS
+    private var preset = "balanced"
     private val rows = mutableMapOf<String, View>()
     private var shown = false
 
@@ -52,7 +55,7 @@ class PersonActivity : PartnerScreen() {
         shown = true
         Repo.markSeen(this, data.uid)
         data.start()
-        listen(Repo.watchMyAlerts(data.uid) { alerts = it; render() })
+        listen(Repo.watchMyAlerts(data.uid) { name, chosen -> preset = name; alerts = chosen; render() })
         render()
     }
 
@@ -226,7 +229,7 @@ class PersonActivity : PartnerScreen() {
             top = 0,
         )
         guess.muted(
-            if (event.listed != null && event.listed != event.severity) "Counted as ${tag.label}, not ${Tag.of(event.listed).label}. It still shows here."
+            if (event.listed != null && Tag.of(event.listed) != tag) "Counted as ${tag.label}, not ${Tag.of(event.listed).label}. It still shows here."
             else "The phone’s own guess. It never hides a match, but it can count it higher or lower.",
         )
         if (showWord) {
@@ -248,6 +251,7 @@ class PersonActivity : PartnerScreen() {
         } else {
             button(if (event.items.size > 1) "Tap to show what was found" else "Tap to show the word", Kind.OUTLINED) { showWord = true; render() }
         }
+        formulaCards(event, showWord)
         if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
         else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }
         muted("At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. No picture is taken.", top = 16, size = 13f)
@@ -257,9 +261,37 @@ class PersonActivity : PartnerScreen() {
         title("${tag.label} picture in ${event.app}")
         muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. The phone judged what was on screen to be revealing or explicit. Swimwear and underwear, such as in a shop, can set this off.")
         card().text("No picture was saved or sent. ${if (event.sketch.isEmpty()) "There is nothing to show beyond the app and the time." else "The sketch below shows only where things sat."}", top = 0)
+        formulaCards(event, false)
         sketchCard(event.sketch, emptyList())
         if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
         else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }
+    }
+
+    /**
+     * What made up the score and, when the server noted it, why I was or was not alerted. Words are
+     * named only once [shown].
+     */
+    private fun LinearLayout.formulaCards(event: Event, shown: Boolean) {
+        val recorded = event.items.ifEmpty {
+            listOf(Item(event.word, event.severity, 1, "", context = event.context.ifEmpty { null }, listed = event.listed))
+        }
+        val parts = recorded.map { Formula.Part(it.severity, it.context) to it }
+        val left = parts.toMutableList()
+        val made = card()
+        made.text("What made up the score: ${event.severity} of 10", bold = true, top = 0)
+        for ((part, role) in Formula.roles(parts.map { it.first })) {
+            val item = left.removeAt(left.indexOfFirst { it.first == part }).second
+            val name = if (part.context == "picture") "A picture" else if (shown) "“${item.word}”" else "A listed word"
+            val listed = item.listed?.takeIf { it != item.severity }?.let { ", listed as $it" }.orEmpty()
+            made.text("$name: ${part.severity}, $role.", top = 8)
+            made.muted("${Formula.context(part.context)}$listed.", top = 1, size = 13f)
+        }
+        made.muted(Formula.arithmetic(parts.map { it.first }), top = 8)
+        made.muted("High is 8 or more, Medium 5 to 7, Low under 5.")
+        val told = event.told ?: return
+        val why = card()
+        why.text(if (told.what == "now") "Why you were alerted" else "Why you were not alerted", bold = true, top = 0)
+        why.muted(Formula.why(told.what, told.preset, told.why))
     }
 
     private fun LinearLayout.sketchCard(sketch: String, spots: List<Pair<String, String>>) {
@@ -327,12 +359,17 @@ class PersonActivity : PartnerScreen() {
     private fun LinearLayout.alertPage() {
         backToPerson()
         title("Alerts to you")
-        val when_ = listOf("Right away", "Daily summary", "Never")
-        for ((kind, label) in listOf("high" to "High word", "medium" to "Medium word", "low" to "Low word", "breaks" to "Any $MISSING spell")) {
-            val card = card()
-            card.text(label, bold = true, top = 0)
-            val choice = alerts[kind] ?: 0
-            card.choices(when_, choice, 8) { Repo.setAlerts(data.uid, alerts + (kind to it)).addOnFailureListener(::failed) }
+        val flags = card()
+        flags.text("Flags", bold = true, top = 0)
+        flags.choices(Formula.PRESETS.map { it.second }, Formula.PRESETS.indexOfFirst { it.first == preset }, 8) {
+            Repo.setPreset(data.uid, Formula.PRESETS[it].first).addOnFailureListener(::failed)
+        }
+        flags.text(Formula.rule(preset), top = 10)
+        if (preset != "off") flags.muted(Formula.VISITS)
+        val breaks = card()
+        breaks.text("Any $MISSING spell", bold = true, top = 0)
+        breaks.choices(listOf("Right away", "Daily summary", "Never"), alerts["breaks"] ?: 0, 8) {
+            Repo.setAlerts(data.uid, alerts + ("breaks" to it)).addOnFailureListener(::failed)
         }
         muted("Skip requests and calls for help always notify you.", top = 16)
     }
