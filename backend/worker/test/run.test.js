@@ -418,13 +418,13 @@ test('a low flag is only recorded, and a summary saved before visits is still se
   assert.match(bodies[0], /^2 flags that did not alert you\./);
 });
 
-test('asking for help is pushed to the partner with the message', async () => {
+test('asking for help is pushed to the partner, without the message', async () => {
   await pair('wu');
   await device('wu', Date.now());
   await event('wu', 'h', { kind: 'status', status: 'help', message: 'Call me tonight?', at: Date.now() }, Date.now() - 20e3);
   await sweep();
   assert.deepEqual(sent, ['wu-token: wu is asking for help']);
-  assert.equal(bodies[0], 'Call me tonight?');
+  assert.equal(bodies[0], 'Open StayAccountable to read it, and get in touch.');
 });
 
 test('turning off your own monitoring is told once, and the quiet that follows is expected', async () => {

@@ -128,7 +128,7 @@ async function registerPush() {
 }
 
 // What the screens show. Live queries fill it and every change redraws.
-const state = { people: new Map(), myPhone: '', filter: 0, wordsOf: null, find: '', revealed: null, creating: false };
+const state = { people: new Map(), partners: [], myPhone: '', filter: 0, find: '', group: null, choice: null, saved: null, from: '', revealed: null, creating: false };
 let stops = [];
 
 function watchPerson(uid, email) {
@@ -216,39 +216,121 @@ async function link(code) {
   say(`You are now ${personName(invite.ownerEmail)}’s partner.`);
 }
 
-function peopleScreen() {
-  const code = input({ id: 'code', maxlength: '8', placeholder: 'Their 8-character code', autocapitalize: 'characters' });
-  const suggest = guide() && !localStorage.getItem('noInstall');
-  const rows = [...state.people.values()].map((data) => {
-    const missing = missingNow(data);
-    const lastWeek = record(data).filter((e) => e.kind === 'detection' && e.at > Date.now() - 7 * 86400000);
-    const pending = data.allowed.filter(waiting).length;
-    const counts = [
-      [lastWeek.filter((e) => e.severity >= 8).length, 'high'],
-      [lastWeek.filter((e) => e.severity >= 5 && e.severity < 8).length, 'medium'],
-      [pending, pending === 1 ? 'request' : 'requests'],
-    ].filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(', ');
-    const coverage = missing
-      ? `Not covered: ${statusLabel(missing.status).toLowerCase()} since ${clock(missing.start)} (${duration(Date.now() - missing.start)})${onDevice(data, missing.device)}`
-      : data.events.length || data.devices.length ? 'Covered' : 'Nothing recorded yet.';
-    return row(nameOf(data), [coverage, counts].filter(Boolean).join(' · '), {
-      tag: missing && ['gap', MISSING], onclick: () => { location.hash = `#/person/${data.uid}`; },
-    });
-  });
+// What this partner has opened or cleared, kept in this browser only. It has nothing to do with
+// when records are deleted.
+const stored = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+const lookedAt = (uid) => stored(`looked-${uid}`, Date.now() - 7 * 86400000);
+const opened = () => stored('opened', []);
+const noteOpened = (id) => { if (!opened().includes(id)) localStorage.setItem('opened', JSON.stringify([...opened(), id].slice(-200))); };
+const go = (hash) => () => { location.hash = hash; };
+
+/** The spells still going on, and how many devices they are on. */
+const down = (data) => breaks(moments(data)).filter((gap) => gap.end == null);
+function status(data) {
+  const gaps = down(data);
+  if (gaps.length) {
+    const devices = Math.max(data.devices.length, gaps.length);
+    return devices > 1 ? `${gaps.length} of ${devices} devices ${MISSING}` : MISSING;
+  }
+  if (!data.devices.length) return data.events.length ? 'Checking in' : 'No check-in yet';
+  return data.devices.length > 1 ? `${data.devices.length === 2 ? 'Both' : `All ${data.devices.length}`} devices checking in` : 'Checking in';
+}
+const newFlags = (data) => record(data).filter((e) => e.kind === 'detection' && e.at > lookedAt(data.uid) && !e.fineAt && !opened().includes(e.id));
+const flagTitle = (e) => `${what(e)} in ${e.app}`;
+
+function needsYou(data) {
+  const name = nameOf(data);
+  const page = `#/person/${data.uid}`;
   return [
-    h('h1', {}, 'People I watch'),
+    ...record(data).filter((e) => e.status === 'help' && e.at > Date.now() - 86400000 && !opened().includes(e.id))
+      .map((e) => row(`${name} asked for help`, ago(e.at), { tag: ['ask', 'Ask'], onclick: go(`${page}/help/${e.id}`) })),
+    data.allowed.some(waiting) && row(`${name} wants to skip ${data.allowed.filter(waiting).length > 1 ? 'some apps' : 'an app or site'}`, 'Waiting for your yes or no', { tag: ['ask', 'Ask'], onclick: go(`${page}/requests`) }),
+    ...down(data).map((gap) => row(`${name}: ${data.allDevices.find((d) => d.id === gap.device)?.name ?? 'a device'} is ${MISSING}`, `${statusLabel(gap.status)} at ${clock(gap.start)}`, { tag: ['gap', MISSING], onclick: go(page) })),
+  ].filter(Boolean);
+}
+
+function alertPrompts() {
+  const suggest = guide() && !localStorage.getItem('noInstall');
+  return [
     suggest && card(
       h('b', {}, 'Suggested: add this to your home screen'),
       muted('So alerts reach you like any other app.'),
-      button('Show me how', () => { location.hash = '#/install'; }),
+      button('Show me how', go('#/install')),
       button('Not now', () => { localStorage.setItem('noInstall', '1'); render(); }, 'quiet'),
     ),
-    !suggest && globalThis.Notification && Notification.permission !== 'granted'
-      && button('Turn on alerts', () => attempt(registerPush()), 'outlined'),
-    rows.length ? rows : [h('p', {}, 'Nobody yet.'), muted('Ask them to tap Partner, Invite a partner, then enter their 8-character code here.')],
-    h('h2', {}, 'Add someone'),
+    !suggest && globalThis.Notification && Notification.permission !== 'granted' && h('div', { class: 'card alert' },
+      h('b', {}, 'Alerts are off here'),
+      muted(`You will not hear about flags or ${MISSING} until you turn them on.`),
+      button('Turn on alerts', () => attempt(registerPush()))),
+  ];
+}
+
+const nobody = () => card(
+  h('b', {}, 'You are not watching anyone yet'),
+  muted('Ask them to invite you from their phone, then enter their 8-character code.'),
+  button('Enter a code to watch someone', go('#/sharing')),
+);
+
+function homeScreen() {
+  const people = [...state.people.values()];
+  const needs = people.flatMap(needsYou);
+  const fresh = people.flatMap((data) => newFlags(data).map((e) => [data, e])).sort((a, b) => b[1].at - a[1].at);
+  return [
+    h('h1', {}, 'Home'),
+    alertPrompts(),
+    !people.length && nobody(),
+    needs.length > 0 && [h('h2', {}, 'Needs you'), needs],
+    people.length > 0 && [
+      h('h2', {}, 'New since you last looked'),
+      !fresh.length && muted('All caught up.'),
+      fresh.slice(0, 30).map(([data, e]) => row(`${nameOf(data)} · ${flagTitle(e)}`, `${dayName(e.at)} ${clock(e.at)}${onDevice(data, e.deviceId)}`,
+        { tag: severityTag(e.severity), onclick: go(`#/person/${data.uid}/flag/${e.id}`) })),
+      fresh.length > 0 && button('Mark all caught up', () => {
+        for (const data of people) localStorage.setItem(`looked-${data.uid}`, String(Date.now()));
+        render();
+      }, 'quiet'),
+    ],
+  ];
+}
+
+function peopleScreen() {
+  const rows = [...state.people.values()].map((data) => {
+    const today = record(data).filter((e) => e.kind === 'detection' && e.at >= midnight(Date.now()));
+    const counts = ['High', 'Medium', 'Low'].map((name) => [today.filter((e) => severityTag(e.severity)[1] === name).length, name])
+      .filter(([n]) => n).map(([n, name]) => `${n} ${name}`).join(', ');
+    const fresh = newFlags(data).length;
+    return h('button', { type: 'button', class: 'row', onclick: go(`#/person/${data.uid}`) },
+      h('span', { class: 'avatar', 'aria-hidden': 'true' }, nameOf(data).slice(0, 1)),
+      h('span', { class: 'words' }, h('b', {}, nameOf(data)),
+        h('span', { class: down(data).length ? 'gone' : 'muted' }, status(data)),
+        h('span', { class: 'muted' }, counts ? `Today: ${counts}` : 'Nothing flagged today')),
+      fresh ? h('span', { class: 'badge' }, `${fresh} new`) : h('span', { class: 'muted' }, '›'));
+  });
+  return [
+    h('div', { class: 'title' }, h('h1', {}, 'People you watch'), h('button', { type: 'button', class: 'back', onclick: go('#/sharing') }, '+ Add')),
+    rows.length ? rows : nobody(),
+  ];
+}
+
+function sharingScreen() {
+  const code = input({ id: 'code', maxlength: '8', placeholder: 'Their 8-character code', autocapitalize: 'characters' });
+  const me = auth.currentUser.uid;
+  return [
+    back('Account', '#/account'),
+    h('h1', {}, 'People and sharing'),
+    h('h2', {}, 'People I watch'),
+    [...state.people.values()].map((data) => row(nameOf(data), '', { onclick: go(`#/person/${data.uid}`) })),
+    !state.people.size && muted('Nobody yet.'),
+    muted('Enter the code from their phone. You will see their flags, app use and when monitoring is Missing.'),
     code,
-    button('Link', () => attempt(link(code.value.trim().toUpperCase())), 'outlined'),
+    button('Watch them', () => attempt(link(code.value.trim().toUpperCase())), 'outlined'),
+    h('h2', {}, 'People who can see my record'),
+    state.partners.map((p) => card(h('b', {}, personName(p.email)), muted(p.email), button('Remove', () => {
+      if (!confirm(`Remove ${personName(p.email)}? They are told, and stop seeing your record at once.`)) return;
+      attempt(updateDoc(doc(db, 'users', me, 'partners', p.id), { removedAt: serverTimestamp() }));
+    }, 'quiet'))),
+    !state.partners.length && muted('Nobody.'),
+    muted('To invite someone to watch you, use StayAccountable on the phone or computer that is monitored.'),
   ];
 }
 
@@ -260,7 +342,9 @@ function weekCard(data, jump) {
   return card(
     days.map((day, i) => h('div', { class: 'day' },
       h('span', {}, i === 6 ? 'Today' : new Date(day.start).toLocaleDateString([], { weekday: 'short' })),
-      h('span', { class: 'bar' }, day.marks.map((mark) => h('button', {
+      h('span', { class: 'bar' },
+        h('i', { class: 'covered', style: `left:${day.from * 100}%;width:${(day.to - day.from) * 100}%` }),
+        day.marks.map((mark) => h('button', {
         type: 'button',
         class: mark.severity == null ? 'spell' : `dot ${severityTag(mark.severity)[0]}`,
         style: mark.severity == null ? `left:${mark.from * 100}%;width:${(mark.to - mark.from) * 100}%` : `left:${mark.from * 100}%`,
@@ -291,7 +375,7 @@ function timeline(data) {
         : `${clock(gap.start)} to ${dayName(gap.end) === dayName(gap.start) ? '' : `${dayName(gap.end)} `}${clock(gap.end)}`;
       return row(statusLabel(gap.status), [span, deviceName(data, gap.device)].filter(Boolean).join(', '), { tag: ['gap', MISSING], key: gap.id, onclick: () => { location.hash = `#/person/${data.uid}/missing`; } });
     }]),
-    ...help.map((e) => [e.at, () => row(`${nameOf(data)} asked for help`, clock(e.at), { tag: ['ask', 'Ask'] })]),
+    ...help.map((e) => [e.at, () => row(`${nameOf(data)} asked for help`, clock(e.at), { tag: ['ask', 'Ask'], key: e.id, onclick: go(`#/person/${data.uid}/help/${e.id}`) })]),
   ].sort((a, b) => b[0] - a[0]).slice(0, 60);
   if (!entries.length) return [muted(all.length ? 'Nothing of this kind.' : 'Nothing recorded yet.')];
   let day = '';
@@ -303,10 +387,31 @@ function timeline(data) {
   });
 }
 
-function personScreen(data) {
+const TABS = [['', 'Activity'], ['apps', 'App use'], ['settings', 'Settings']];
+
+function personScreen(data, tab) {
   const name = nameOf(data);
-  const missing = missingNow(data);
-  const open = (page) => () => { location.hash = `#/person/${data.uid}/${page}`; };
+  const gaps = down(data);
+  return [
+    state.from === 'people' ? back('People', '#/people') : back('Home', '#/'),
+    h('h1', {}, name),
+    h('p', { class: gaps.length ? 'gone' : 'muted' }, [status(data), ...data.devices.map((d) => `${d.name} ${ago(d.lastSeen)}`)].join(' · ')),
+    gaps.map((gap) => h('div', { class: 'card missing' },
+      h('b', { style: 'font-size:18px' }, `${MISSING} for ${duration(Date.now() - gap.start)}`),
+      h('span', {}, `${statusLabel(gap.status)} at ${clock(gap.start)}${onDevice(data, gap.device)}.`),
+      muted('You could ask: "I saw it went off. What happened?"'))),
+    data.phone && h('div', { class: 'pair' },
+      button(`Call ${name}`, () => { location.href = `tel:${encodeURIComponent(data.phone)}`; }, 'outlined'),
+      button(`Message ${name}`, () => { location.href = `sms:${encodeURIComponent(data.phone)}`; }, 'outlined')),
+    data.allowed.some(waiting) && row(`${name} asks to skip an app`, 'Needs your yes or no', { tag: ['ask', 'Ask'], onclick: go(`#/person/${data.uid}/requests`) }),
+    h('div', { class: 'choices tabs' }, TABS.map(([key, label]) => h('button', {
+      type: 'button', 'aria-pressed': String(key === tab), onclick: () => { history.replaceState(null, '', `#/person/${data.uid}${key && `/${key}`}`); render(); },
+    }, label))),
+    tab === 'apps' ? appUse(data) : tab === 'settings' ? settings(data) : activity(data),
+  ];
+}
+
+function activity(data) {
   const jump = (id) => {
     state.filter = 0;
     render();
@@ -315,24 +420,33 @@ function personScreen(data) {
     target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
   return [
-    back('People', '#/'),
-    h('h1', {}, name),
-    missing && h('div', { class: 'card missing' },
-      h('b', { style: 'font-size:18px' }, `Not covered for ${duration(Date.now() - missing.start)}`),
-      h('span', {}, `${statusLabel(missing.status)} at ${clock(missing.start)}${onDevice(data, missing.device)}.`),
-      muted('You could ask: "I saw it went off. What happened?"')),
-    data.phone && button(`Call ${name}`, () => { location.href = `tel:${encodeURIComponent(data.phone)}`; }, 'outlined'),
-    data.phone && button(`Message ${name}`, () => { location.href = `sms:${encodeURIComponent(data.phone)}`; }, 'outlined'),
-    data.allowed.some(waiting) && row(`${name} asks to skip an app`, 'Needs your yes or no', { tag: ['ask', 'Ask'], onclick: open('requests') }),
-    h('h2', {}, 'Last 7 days'),
     weekCard(data, jump),
-    choices(['Everything', 'Serious', MISSING], state.filter, (i) => { state.filter = i; render(); }),
+    choices(['Everything', 'High', MISSING], state.filter, (i) => { state.filter = i; render(); }),
     timeline(data),
-    row('App use', 'Every app, with how long', { onclick: open('apps') }),
-    row('Devices', data.devices.map((d) => d.name).join(', ') || 'None yet', { onclick: open('devices') }),
-    row('Skip requests', 'Apps and sites not read', { onclick: open('requests') }),
-    row('Words and weights', 'Change what counts', { onclick: open('words') }),
+  ];
+}
+
+function appUse(data) {
+  const totals = appTotals(data.usage, midnight(Date.now()));
+  const longest = totals[0]?.[1] ?? 1;
+  return [
+    totals.length ? card(h('b', {}, 'Today'), totals.map(([app, time]) => h('div', { class: 'use' },
+      h('div', {}, h('span', {}, app), h('span', { class: 'muted' }, duration(time))),
+      h('span', { class: 'meter' }, h('i', { style: `width:${Math.max(2, (time / longest) * 100)}%` }))))) : muted('Nothing recorded today.'),
+    muted('Recorded whenever monitoring is on. App names only, not websites. Uses under 5 seconds are left out.'),
+  ];
+}
+
+function settings(data) {
+  const name = nameOf(data);
+  const open = (page) => go(`#/person/${data.uid}/${page}`);
+  const count = data.suggestions.length;
+  return [
+    row('Words and weights', count ? `${count} suggestion${count === 1 ? '' : 's'} waiting` : 'Change what counts', { onclick: open('words') }),
+    pictureCard(data),
     row('Alerts to me', 'What notifies you, and when', { onclick: open('alerts') }),
+    row('Skipped apps and sites', data.allowed.some(waiting) ? 'Waiting for you' : 'Apps and sites not read', { onclick: open('requests') }),
+    row('Devices', data.devices.map((d) => d.name).join(', ') || 'None yet', { onclick: open('devices') }),
     row(`What the ${MISSING} spells mean`, 'And when you are alerted', { onclick: open('missing') }),
     button(`Stop being ${name}’s partner`, async () => {
       if (!confirm(`Stop being ${name}’s partner? You will no longer see their record or get alerts.`)) return;
@@ -343,6 +457,20 @@ function personScreen(data) {
       ]));
       location.hash = '#/';
     }, 'quiet'),
+  ];
+}
+
+function helpScreen(data, id) {
+  const event = record(data).find((e) => e.id === id);
+  if (!event) return [muted('This entry is no longer in the record.')];
+  noteOpened(id);
+  const name = nameOf(data);
+  return [
+    h('h1', {}, `${name} asked for help`),
+    card(h('b', { style: 'font-size:18px' }, event.message || 'No message.'), muted(`${dayName(event.at)} at ${clock(event.at)}`)),
+    data.phone && button(`Call ${name}`, () => { location.href = `tel:${encodeURIComponent(data.phone)}`; }),
+    data.phone && button(`Message ${name}`, () => { location.href = `sms:${encodeURIComponent(data.phone)}`; }, 'outlined'),
+    !data.phone && muted(`${name} has not added a phone number. Reach them the way you usually would.`),
   ];
 }
 
@@ -393,6 +521,7 @@ function formulaCards(event, shown) {
 function flagScreen(data, id) {
   const event = record(data).find((e) => e.id === id);
   if (!event) return [muted('This entry is no longer in the record.')];
+  noteOpened(id);
   const tag = severityTag(event.severity);
   const fine = event.fineAt ? muted('Marked as fine. It stays in the record.') : button('This was fine', () => attempt(updateDoc(
     doc(db, 'users', data.uid, event.held ? 'held' : 'events', id), { fineAt: serverTimestamp(), fineBy: auth.currentUser.uid },
@@ -456,16 +585,6 @@ function requestsScreen(data) {
   ];
 }
 
-function appsScreen(data) {
-  const totals = appTotals(data.usage, midnight(Date.now()));
-  return [
-    h('h1', {}, 'App use'),
-    totals.length ? h('h2', {}, 'Today') : muted('Nothing recorded today.'),
-    totals.map(([app, time]) => row(app, duration(time))),
-    muted('Recorded whenever monitoring is on. App names only, not websites. Uses under 5 seconds are left out.'),
-  ];
-}
-
 const devicesScreen = (data) => [
   h('h1', {}, 'Devices'),
   !data.devices.length && muted('No device has checked in.'),
@@ -486,40 +605,91 @@ const PICTURE_LEVELS = [
   ['low', 'Least sensitive', 'Only what the phone is very sure of. Misses the most.'],
 ];
 
-function wordsSection(data) {
+function pictureCard(data) {
+  return card(
+    h('b', {}, 'Picture checking'),
+    PICTURE_LEVELS.map(([key, label, about]) => h('label', { class: 'option' },
+      h('input', {
+        type: 'radio', name: 'pictures', checked: data.pictureLevel === key && 'checked',
+        onchange: () => attempt(setDoc(doc(db, 'users', data.uid, 'settings', 'pictures'),
+          { level: key, by: auth.currentUser.uid, updatedAt: serverTimestamp() })),
+      }),
+      h('span', {}, h('b', {}, label), h('span', { class: 'muted' }, about)))),
+  );
+}
+
+const severityOf = (data, word) => data.words.get(word) ?? baseWords.get(word) ?? 0;
+const setWord = (data, word, severity) => setDoc(doc(db, 'users', data.uid, 'words', word), { severity, by: auth.currentUser.uid, updatedAt: serverTimestamp() });
+const dismiss = (data, word) => deleteDoc(doc(db, 'users', data.uid, 'suggestions', word));
+const wordPage = (data, word) => go(`#/person/${data.uid}/word/${encodeURIComponent(word)}`);
+const levelTag = (n) => h('span', { class: `tag ${['off', 'low', 'medium', 'high'][n]}` }, LEVELS[n]);
+const wordRow = (data, word) => h('button', { type: 'button', class: 'row', onclick: wordPage(data, word) },
+  levelTag(level(severityOf(data, word))), h('span', { class: 'words' }, h('b', {}, word)), h('span', { class: 'muted' }, '›'));
+
+// The list is explicit, so no word shows until the partner searches for it or opens its group.
+function wordsScreen(data) {
   const name = nameOf(data);
-  const setWord = (word, severity) => setDoc(doc(db, 'users', data.uid, 'words', word), { severity, by: auth.currentUser.uid, updatedAt: serverTimestamp() });
-  const dismiss = (word) => deleteDoc(doc(db, 'users', data.uid, 'suggestions', word));
   const find = input({ id: 'find', placeholder: 'Find a word', value: state.find, oninput: (e) => { state.find = e.target.value.toLowerCase(); render(); } });
-  const words = [...new Set([...data.words.keys(), ...baseWords.keys()])].filter((w) => w.includes(state.find));
+  const words = [...new Set([...data.words.keys(), ...baseWords.keys()])];
+  const found = state.find ? words.filter((w) => w.includes(state.find)) : [];
+  const saved = state.saved?.uid === data.uid && state.saved;
   return [
-    muted(`Tap a level to change it: Off, Low, Medium, High. ${name}’s suggestions wait for your yes.`),
-    data.suggestions.map((s) => card(
-      h('b', {}, `${name} suggests: "${s.id}" to ${LEVELS[level(s.severity)]}`),
-      s.reason && muted(`"${s.reason}"`),
-      button('Approve', () => attempt(setWord(s.id, s.severity).then(() => dismiss(s.id)))),
-      button('Keep', () => attempt(dismiss(s.id)), 'outlined'),
+    h('h1', {}, 'Words and weights'),
+    saved && card(h('b', {}, 'Saved'), button('Undo', () => { state.saved = null; attempt(setWord(data, saved.word, saved.before)); render(); }, 'quiet')),
+    data.suggestions.map((s, i) => card(
+      h('b', {}, `${name} suggests a change${data.suggestions.length > 1 ? ` (${i + 1} of ${data.suggestions.length})` : ''}`),
+      muted('The word stays hidden until you open it.'),
+      button('Review', wordPage(data, s.id)),
     )),
-    card(
-      h('b', {}, 'Picture checking'),
-      PICTURE_LEVELS.flatMap(([key, label, about]) => [
-        button(data.pictureLevel === key ? `${label} (on)` : label, () => attempt(setDoc(doc(db, 'users', data.uid, 'settings', 'pictures'),
-          { level: key, by: auth.currentUser.uid, updatedAt: serverTimestamp() })), data.pictureLevel === key ? '' : 'outlined'),
-        muted(about),
-      ]),
-    ),
+    find,
+    state.find ? [found.map((w) => wordRow(data, w)), !found.length && muted('No word matches.')] : [
+      muted('Words stay hidden until you open a group.'),
+      [3, 2, 1, 0].map((n) => {
+        const group = words.filter((w) => level(severityOf(data, w)) === n);
+        if (!group.length) return null;
+        const shown = state.group === n;
+        return [h('button', { type: 'button', class: 'row', 'aria-expanded': String(shown), onclick: () => { state.group = shown ? null : n; render(); } },
+          levelTag(n), h('span', { class: 'words' }, h('b', {}, `${group.length} word${group.length === 1 ? '' : 's'}`)), h('span', { class: 'muted' }, shown ? 'Hide' : 'Show')),
+        shown && group.map((w) => wordRow(data, w))];
+      }),
+    ],
     button('Add a word', () => {
       const word = prompt('Word or short phrase')?.trim().toLowerCase();
+      if (!word) return;
       // A slash or a comma cannot be stored as a word.
-      if (word && word.length <= 40 && !/[/,]/.test(word)) attempt(setWord(word, 5));
+      if (word.length > 40 || /[/,]/.test(word)) return say('Enter a word or short phrase.');
+      location.hash = `#/person/${data.uid}/word/${encodeURIComponent(word)}`;
     }, 'outlined'),
-    find,
-    card(words.map((word) => {
-      const now = level(data.words.get(word) ?? baseWords.get(word));
-      return h('div', { class: 'word' }, h('span', {}, word), h('button', {
-        type: 'button', class: `level l${now}`, onclick: () => attempt(setWord(word, LEVEL_SEVERITY[(now + 1) % 4])),
-      }, LEVELS[now]));
-    }), !words.length && muted('No word matches.')),
+  ];
+}
+
+// One word. Nothing changes until it is saved.
+function wordScreen(data, word) {
+  const name = nameOf(data);
+  const suggestion = data.suggestions.find((s) => s.id === word);
+  const known = data.words.has(word) || baseWords.has(word);
+  const before = severityOf(data, word);
+  const now = known ? level(before) : null;
+  const chosen = state.choice?.word === word ? state.choice.level : suggestion ? level(suggestion.severity) : now ?? 2;
+  const done = () => { state.choice = null; location.hash = `#/person/${data.uid}/words`; };
+  return [
+    h('h1', {}, known ? 'Change a word' : 'Add a word'),
+    card(h('b', { style: 'font-size:18px' }, word),
+      muted([now != null && `Now: ${LEVELS[now]}.`, suggestion && `${name} suggests: ${LEVELS[level(suggestion.severity)]}.`].filter(Boolean).join(' ')),
+      suggestion?.reason && muted(`"${suggestion.reason}"`)),
+    card([3, 2, 1, 0].map((n) => h('label', { class: 'option' },
+      h('input', { type: 'radio', name: 'level', checked: n === chosen && 'checked', onchange: () => { state.choice = { word, level: n }; } }),
+      h('span', {}, h('b', {}, LEVELS[n]))))),
+    muted('Nothing changes until you save.'),
+    button('Save', () => {
+      const picked = state.choice?.word === word ? state.choice.level : chosen;
+      // The same level keeps the exact weight it had.
+      const severity = known && picked === now ? before : LEVEL_SEVERITY[picked];
+      state.saved = known ? { uid: data.uid, word, before } : null;
+      attempt(setWord(data, word, severity).then(() => suggestion && dismiss(data, word)));
+      done();
+    }),
+    suggestion && button('Keep it as it is', () => { attempt(dismiss(data, word)); done(); }, 'outlined'),
   ];
 }
 
@@ -542,22 +712,11 @@ function alertsScreen(data) {
   ];
 }
 
-function wordsTab() {
-  const people = [...state.people.values()];
-  const data = state.people.get(state.wordsOf) ?? people[0];
-  return [
-    h('h1', {}, 'Words and weights'),
-    !data && muted('Once you are someone’s partner, you set what counts for them here.'),
-    people.length > 1 && choices(people.map(nameOf), people.indexOf(data), (i) => { state.wordsOf = people[i].uid; render(); }),
-    data && wordsSection(data),
-  ];
-}
-
 function installScreen() {
   const steps = guide();
   const alertsOn = globalThis.Notification?.permission === 'granted';
   return [
-    back('People', '#/'),
+    back('Account', '#/account'),
     h('h1', {}, 'Add to your home screen'),
     steps ? [muted(steps.why), card(h('ol', {}, steps.steps.map((step) => h('li', {}, step))))]
       : muted('You are already using it from the home screen, or on a computer where there is nothing to add.'),
@@ -576,6 +735,7 @@ function accountScreen() {
   return [
     h('h1', {}, 'Account'),
     muted(`Signed in as ${auth.currentUser.email}`),
+    row('People and sharing', 'Who sees whom', { onclick: go('#/sharing') }),
     phone,
     muted('The people you watch can call or message you with it.'),
     button('Save number', () => attempt(setDoc(mine(), { phone: (state.typedPhone ?? state.myPhone).trim() }, { merge: true }).then(() => say('Saved.'))), 'outlined'),
@@ -597,19 +757,27 @@ const route = () => location.hash.replace(/^#\/?/, '').split('/');
 
 let drawn = '';
 function render() {
-  const [section = '', uid, page, id] = route();
+  const [section = '', uid, page = '', id] = route();
   const user = auth.currentUser;
   const data = state.people.get(uid);
+  if (section === '' || section === 'people') state.from = section;
   let parts;
   if (!user) parts = signInScreen();
-  else if (section === 'words') parts = wordsTab();
+  else if (section === 'people') parts = peopleScreen();
+  else if (section === 'sharing') parts = sharingScreen();
   else if (section === 'account') parts = accountScreen();
   else if (section === 'install') parts = installScreen();
   else if (section === 'person' && data) {
     markSeen(uid);
-    const pages = { flag: () => flagScreen(data, id), missing: missingScreen, requests: () => requestsScreen(data), apps: () => appsScreen(data), devices: () => devicesScreen(data), words: () => [h('h1', {}, 'Words and weights'), wordsSection(data)], alerts: () => alertsScreen(data) };
-    parts = pages[page] ? [back(nameOf(data), `#/person/${uid}`), pages[page]()] : personScreen(data);
-  } else parts = peopleScreen();
+    const pages = {
+      flag: () => flagScreen(data, id), help: () => helpScreen(data, id), missing: missingScreen, requests: () => requestsScreen(data),
+      devices: () => devicesScreen(data), words: () => wordsScreen(data), word: () => wordScreen(data, decodeURIComponent(id)), alerts: () => alertsScreen(data),
+    };
+    const parent = page === 'word' ? 'words' : ['missing', 'devices', 'words', 'alerts'].includes(page) ? 'settings' : '';
+    parts = pages[page]
+      ? [back(parent === 'words' ? 'Words' : nameOf(data), `#/person/${uid}${parent && `/${parent}`}`), pages[page]()]
+      : personScreen(data, page);
+  } else parts = homeScreen();
 
   // A redraw must not lose what is being typed.
   const typing = document.activeElement?.tagName === 'INPUT' ? document.activeElement : null;
@@ -626,13 +794,14 @@ function render() {
   drawn = location.hash;
 
   $('tabs').hidden = !user;
-  const tab = section === 'words' ? 'words' : section === 'account' ? 'account' : '';
-  $('tabs').replaceChildren(...[['', 'People'], ['words', 'Words'], ['account', 'Account']].map(([key, label]) => h('button', {
+  const tab = section === 'people' ? 'people' : ['account', 'sharing', 'install'].includes(section) ? 'account'
+    : section === 'person' && state.from === 'people' ? 'people' : '';
+  $('tabs').replaceChildren(...[['', 'Home'], ['people', 'People'], ['account', 'Account']].map(([key, label]) => h('button', {
     type: 'button', 'aria-current': key === tab && 'page', onclick: () => { location.hash = `#/${key}`; },
   }, label)));
 }
 
-addEventListener('hashchange', () => { state.revealed = null; render(); });
+addEventListener('hashchange', () => { state.revealed = null; state.choice = null; if (!location.hash.endsWith('/words')) state.saved = null; render(); });
 // Durations such as "not covered for" move on by themselves.
 setInterval(() => { if (auth.currentUser && !document.hidden) render(); }, 60000);
 
@@ -641,6 +810,7 @@ onAuthStateChanged(auth, async (user) => {
   stops = [];
   state.people.forEach((p) => p.stops.forEach((stop) => stop()));
   state.people.clear();
+  state.partners = [];
   state.typedPhone = undefined;
   render();
   if (!user) return;
@@ -652,6 +822,10 @@ onAuthStateChanged(auth, async (user) => {
       if (!listed.has(uid)) { data.stops.forEach((stop) => stop()); state.people.delete(uid); }
     }
     for (const p of people.docs) if (!state.people.has(p.id)) state.people.set(p.id, watchPerson(p.id, p.data().email));
+    render();
+  }, failed));
+  stops.push(onSnapshot(collection(db, 'users', user.uid, 'partners'), (partners) => {
+    state.partners = partners.docs.filter((p) => !p.data().removedAt).map((p) => ({ id: p.id, email: p.data().email }));
     render();
   }, failed));
   if (globalThis.Notification?.permission === 'granted') registerPush().catch(() => {});

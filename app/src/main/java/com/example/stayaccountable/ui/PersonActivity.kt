@@ -16,6 +16,7 @@ import com.example.stayaccountable.data.Repo
 import com.stayaccountable.engine.AppSession
 import com.stayaccountable.engine.Break
 import com.stayaccountable.engine.Formula
+import com.stayaccountable.engine.Sensitivity
 import com.stayaccountable.engine.Timeline
 import com.stayaccountable.engine.appTotals
 import java.util.TimeZone
@@ -24,10 +25,20 @@ import java.util.TimeZone
 class PersonActivity : PartnerScreen() {
     private lateinit var data: PersonData
     private var page = PERSON
+    private var tab = ACTIVITY
     private var flagId = ""
+    private var from = "Back"
+    // Where the person page was scrolled to, so coming back from an entry keeps the place.
+    private var place = 0
+    private var openGroup: Int? = null
+    private var find = ""
+    private var word = ""
+    private var choice: Int? = null
+    // The level a word had before the last save, to take it back.
+    private var saved: Pair<String, Int>? = null
+    private val looked by lazy { Looked(this) }
     private var showWord = false
     private var filter = 0
-    private var wordFilter = ""
     private var alerts: Map<String, Int> = ALERT_DEFAULTS
     private var preset = "balanced"
     private val rows = mutableMapOf<String, View>()
@@ -38,14 +49,26 @@ class PersonActivity : PartnerScreen() {
         val uid = intent.getStringExtra(UID)
         if (uid == null || Repo.uid == null) return finish()
         data = PersonData(Person(uid, intent.getStringExtra(EMAIL).orEmpty()), ::render)
-        page = savedInstanceState?.getString("page") ?: PERSON
-        flagId = savedInstanceState?.getString("flag").orEmpty()
-        onBackPressedDispatcher.addCallback(this) { if (page == PERSON) finish() else open(PERSON) }
+        from = intent.getStringExtra(FROM) ?: "Back"
+        val flag = intent.getStringExtra(FLAG)
+        val help = intent.getStringExtra(HELP)
+        page = savedInstanceState?.getString("page") ?: when {
+            flag != null -> FLAG_PAGE
+            help != null -> HELP_PAGE
+            intent.getBooleanExtra(REQUESTS_PAGE, false) -> REQUESTS
+            else -> PERSON
+        }
+        flagId = savedInstanceState?.getString("flag") ?: flag ?: help.orEmpty()
+        tab = savedInstanceState?.getInt("tab") ?: ACTIVITY
+        word = savedInstanceState?.getString("word").orEmpty()
+        onBackPressedDispatcher.addCallback(this) { if (page == PERSON) finish() else open(parent()) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("page", page)
         outState.putString("flag", flagId)
+        outState.putInt("tab", tab)
+        outState.putString("word", word)
         super.onSaveInstanceState(outState)
     }
 
@@ -65,11 +88,16 @@ class PersonActivity : PartnerScreen() {
         super.onStop()
     }
 
+    private fun parent() = if (page == WORD) WORDS else PERSON
+
     private fun open(next: String) {
+        if (page == PERSON) place = scrolled
+        if (next != WORDS) saved = null
         page = next
         showWord = false
+        choice = null
         render()
-        scrollTo(0)
+        scrollTo(if (next == PERSON) place else 0)
     }
 
     private fun render() {
@@ -77,12 +105,13 @@ class PersonActivity : PartnerScreen() {
         val column = column()
         rows.clear()
         when (page) {
-            FLAG -> column.flag()
+            FLAG_PAGE -> column.flag()
+            HELP_PAGE -> column.helpAsked()
             MISSED -> column.missingAbout()
             REQUESTS -> column.requests()
-            APPS -> column.apps()
             DEVICES -> column.devices()
-            WORDS -> column.wordPage()
+            WORDS -> column.wordsPage()
+            WORD -> column.wordEditor()
             ALERTS -> column.alertPage()
             else -> column.person()
         }
@@ -91,35 +120,87 @@ class PersonActivity : PartnerScreen() {
     private fun LinearLayout.backToPerson() = back(data.name) { open(PERSON) }
 
     private fun LinearLayout.person() {
-        back("People")
+        back(from) { finish() }
         title(data.name)
         val now = System.currentTimeMillis()
-        data.missingNow?.let { gap ->
+        val seen = data.devices.joinToString("") { " · ${it.name} ${ago(it.lastSeen)}" }
+        text(data.status + seen, 14f, if (data.down.isEmpty()) R.color.text_muted else R.color.bad, bold = data.down.isNotEmpty(), top = 2)
+        for (gap in data.down) {
             val card = card(R.color.missing_card, edge = R.color.missing_edge)
-            card.text("Not covered for ${duration(now - gap.start)}", 18f, bold = true, top = 0)
+            card.text("$MISSING for ${duration(now - gap.start)}", 18f, bold = true, top = 0)
             card.muted("${statusLabel(gap.status)} at ${clock(gap.start)}${data.deviceName(gap.device)?.let { " on $it" }.orEmpty()}.")
             card.muted("You could ask: \"I saw it went off. What happened?\"")
         }
-        if (data.phone.isNotEmpty()) {
-            button("Call ${data.name}", Kind.OUTLINED) { startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", data.phone, null))) }
-            button("Message ${data.name}", Kind.OUTLINED, 4) { startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", data.phone, null))) }
-        }
+        if (data.phone.isNotEmpty()) callButtons()
         if (data.waiting.isNotEmpty()) row("${data.name} asks to skip an app", "Needs your yes or no", Tag.ASK) { open(REQUESTS) }
 
-        heading("Last 7 days")
-        val week = card()
-        week.add(WeekView(context, Timeline.week(data.moments, now, TimeZone.getDefault()), ::jump), 0)
-        week.key()
-        week.muted("Tap a $MISSING spell or a dot to jump to it.", size = 12f)
+        choices(listOf("Activity", "App use", "Settings"), tab) { tab = it; render() }
+        when (tab) {
+            APPS_TAB -> appUse()
+            SETTINGS_TAB -> settings()
+            else -> {
+                val week = card()
+                week.add(WeekView(context, Timeline.week(data.moments, now, TimeZone.getDefault()), ::jump), 0)
+                week.key()
+                week.muted("Tap a $MISSING spell or a dot to jump to it.", size = 12f)
+                choices(listOf("Everything", "High", MISSING), filter) { filter = it; render() }
+                timeline()
+            }
+        }
+    }
 
-        choices(listOf("Everything", "Serious", MISSING), filter) { filter = it; render() }
-        timeline()
+    private fun LinearLayout.callButtons() {
+        button("Call ${data.name}", Kind.OUTLINED) { startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", data.phone, null))) }
+        button("Message ${data.name}", Kind.OUTLINED, 4) { startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", data.phone, null))) }
+    }
 
-        row("App use", "Every app, with how long") { open(APPS) }
-        row("Devices", data.devices.joinToString { it.name }.ifEmpty { "None yet" }) { open(DEVICES) }
-        row("Skip requests", "Apps and sites not read") { open(REQUESTS) }
-        row("Words and weights", "Change what counts") { open(WORDS) }
+    private fun LinearLayout.appUse() {
+        val totals = appTotals(data.usage.map { AppSession(it.app, it.from, it.to) }, midnight(System.currentTimeMillis()))
+        if (totals.isEmpty()) muted("Nothing recorded today.", top = 12)
+        else {
+            val card = card()
+            card.text("Today", bold = true, top = 0)
+            val longest = totals.first().second.coerceAtLeast(1)
+            for ((app, time) in totals) {
+                val line = card.add(LinearLayout(context), 10)
+                line.addView(label(app, R.color.text), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                line.addView(label(duration(time), R.color.text_muted))
+                val meter = card.add(LinearLayout(context).apply { background = box(R.color.mark_low, 3) }, 3)
+                val share = (time.toFloat() / longest).coerceIn(0.02f, 1f)
+                meter.addView(View(context).apply { background = box(R.color.primary, 3) }, LinearLayout.LayoutParams(0, dp(6), share))
+                meter.addView(View(context), LinearLayout.LayoutParams(0, dp(6), 1f - share))
+            }
+        }
+        muted("Recorded whenever monitoring is on. App names only, not websites. Uses under 5 seconds are left out.", top = 16, size = 13f)
+    }
+
+    private fun LinearLayout.label(value: CharSequence, color: Int) = android.widget.TextView(context).apply {
+        text = value
+        textSize = 15f
+        setTextColor(context.color(color))
+    }
+
+    private fun LinearLayout.settings() {
+        val count = data.suggestions.size
+        row("Words and weights", if (count > 0) "$count suggestion${if (count == 1) "" else "s"} waiting" else "Change what counts", top = 12) {
+            find = ""
+            openGroup = null
+            open(WORDS)
+        }
+        val pictures = card()
+        pictures.text("Picture checking", bold = true, top = 0)
+        for (level in Sensitivity.entries) {
+            val (name, about) = when (level) {
+                Sensitivity.HIGH -> "Most sensitive" to "Flags most swimwear being worn and much underwear. Wrong more often."
+                Sensitivity.MEDIUM -> "Middle" to "Fewer false alarms. Misses some swimwear and revealing pictures."
+                Sensitivity.LOW -> "Least sensitive" to "Only what the phone is very sure of. Misses the most."
+            }
+            val chosen = level == data.pictureSensitivity
+            pictures.option(name, about, chosen) { if (!chosen) Repo.setPictureLevel(data.uid, level).addOnFailureListener(::failed) }
+        }
         row("Alerts to me", "What notifies you, and when") { open(ALERTS) }
+        row("Skipped apps and sites", if (data.waiting.isNotEmpty()) "Waiting for you" else "Apps and sites not read") { open(REQUESTS) }
+        row("Devices", data.devices.joinToString { it.name }.ifEmpty { "None yet" }) { open(DEVICES) }
         row("What the $MISSING spells mean", "And when you are alerted") { open(MISSED) }
         button("Stop being ${data.name}’s partner", Kind.QUIET, 16) {
             confirm("Stop being ${data.name}’s partner?", "You will no longer see ${data.name}’s record or get alerts.", "Remove") {
@@ -181,15 +262,8 @@ class PersonActivity : PartnerScreen() {
             },
             "marked fine".takeIf { event.fine },
         ).joinToString(", ")
-        val what = what(event)
-        rows[event.id] = row("${tag.label} $what in ${event.app}", context, tag) { flagId = event.id; open(FLAG) }
-    }
-
-    private fun what(event: Event) = when {
-        event.context == "picture" -> "picture"
-        event.picture -> "words and picture"
-        event.items.size > 1 -> "words"
-        else -> "word"
+        val what = flagWhat(event)
+        rows[event.id] = row("${tag.label} $what in ${event.app}", context, tag) { flagId = event.id; open(FLAG_PAGE) }
     }
 
     private fun LinearLayout.gapRow(gap: Break) {
@@ -199,7 +273,19 @@ class PersonActivity : PartnerScreen() {
     }
 
     private fun LinearLayout.helpRow(event: Event) {
-        rows[event.id] = row("${data.name} asked for help", clock(event.at), Tag.ASK)
+        rows[event.id] = row("${data.name} asked for help", clock(event.at), Tag.ASK) { flagId = event.id; open(HELP_PAGE) }
+    }
+
+    private fun LinearLayout.helpAsked() {
+        backToPerson()
+        val event = data.record.firstOrNull { it.id == flagId } ?: return run { muted("This entry is no longer in the record.") }
+        looked.open(event.id)
+        title("${data.name} asked for help")
+        val card = card()
+        card.text(event.message.ifEmpty { "No message." }, 18f, bold = true, top = 0)
+        card.muted(whenText(event.at))
+        if (data.phone.isNotEmpty()) callButtons()
+        else muted("${data.name} has not added a phone number. Reach them the way you usually would.", top = 12)
     }
 
     private fun jump(id: String) {
@@ -213,9 +299,10 @@ class PersonActivity : PartnerScreen() {
     private fun LinearLayout.flag() {
         backToPerson()
         val event = data.record.firstOrNull { it.id == flagId } ?: return run { muted("This entry is no longer in the record.") }
+        looked.open(event.id)
         val tag = Tag.of(event.severity)
         if (event.context == "picture") return pictureFlag(event, tag)
-        title("${tag.label} ${what(event)} in ${event.app}")
+        title("${tag.label} ${flagWhat(event)} in ${event.app}")
         muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. A word on screen does not show intent.")
         val guess = card()
         guess.text(
@@ -321,16 +408,6 @@ class PersonActivity : PartnerScreen() {
         muted("Approve: words are not read there, and anything held back is deleted. Decline: you see what was held back. You always see that it was open and for how long.", top = 16, size = 13f)
     }
 
-    private fun LinearLayout.apps() {
-        backToPerson()
-        title("App use")
-        val totals = appTotals(data.usage.map { AppSession(it.app, it.from, it.to) }, midnight(System.currentTimeMillis()))
-        if (totals.isEmpty()) muted("Nothing recorded today.")
-        else heading("Today", 14)
-        for ((app, time) in totals) row(app, duration(time))
-        muted("Recorded whenever monitoring is on. App names only, not websites. Uses under 5 seconds are left out.", top = 16, size = 13f)
-    }
-
     private fun LinearLayout.devices() {
         backToPerson()
         title("Devices")
@@ -350,10 +427,113 @@ class PersonActivity : PartnerScreen() {
         }
     }
 
-    private fun LinearLayout.wordPage() {
+    private fun severityOf(value: String, defaults: Map<String, Int>) = data.words[value] ?: defaults[value] ?: 0
+
+    private fun edit(value: String) {
+        word = value
+        saved = null
+        open(WORD)
+    }
+
+    // The list is explicit, so no word shows until the partner searches for it or opens its group.
+    private fun LinearLayout.wordsPage() {
         backToPerson()
         title("Words and weights")
-        words(data, wordFilter) { wordFilter = it; render() }
+        saved?.let { (value, before) ->
+            val card = card()
+            card.text("Saved", bold = true, top = 0)
+            card.button("Undo", Kind.QUIET, 0) {
+                saved = null
+                Repo.setWord(data.uid, value, before).addOnFailureListener(::failed)
+                render()
+            }
+        }
+        data.suggestions.forEachIndexed { i, suggestion ->
+            val card = card()
+            val count = if (data.suggestions.size > 1) " (${i + 1} of ${data.suggestions.size})" else ""
+            card.text("${data.name} suggests a change$count", bold = true, top = 0)
+            card.muted("The word stays hidden until you open it.")
+            card.button("Review") { edit(suggestion.word) }
+        }
+        val input = field("Find a word")
+        input.setText(find)
+        val list = group()
+        input.addTextChangedListener(onText { find = it.trim().lowercase(); list.fillWords() })
+        list.fillWords()
+        button("Add a word", Kind.OUTLINED) {
+            ask("Add a word", "Word or short phrase", "", "Add") {
+                val value = it.trim().lowercase()
+                // A slash or a comma cannot be stored as a word.
+                if (value.isEmpty() || value.length > 40 || '/' in value || ',' in value) toast("Enter a word or short phrase.")
+                else edit(value)
+            }
+        }
+    }
+
+    private fun LinearLayout.fillWords() {
+        removeAllViews()
+        val defaults = defaultWords().associate { it.word to it.severity }
+        val all = (data.words.keys + defaults.keys).toList()
+        if (find.isNotEmpty()) {
+            val found = all.filter { find in it }
+            for (value in found) wordRow(value, level(severityOf(value, defaults)))
+            if (found.isEmpty()) muted("No word matches.", top = 12)
+            return
+        }
+        muted("Words stay hidden until you open a group.", top = 12)
+        for (n in 3 downTo 0) {
+            val group = all.filter { level(severityOf(it, defaults)) == n }
+            if (group.isEmpty()) continue
+            val shown = openGroup == n
+            row("${LEVELS[n]} · ${group.size} word${if (group.size == 1) "" else "s"}", if (shown) "Tap to hide" else "Tap to show") {
+                openGroup = if (shown) null else n
+                fillWords()
+            }
+            if (shown) for (value in group) wordRow(value, n)
+        }
+    }
+
+    private fun LinearLayout.wordRow(value: String, n: Int) {
+        val tag = when (n) {
+            3 -> Tag.HIGH
+            2 -> Tag.MEDIUM
+            1 -> Tag.LOW
+            else -> null
+        }
+        row(value, if (n == 0) "Off" else "", tag, top = 6) { edit(value) }
+    }
+
+    /** One word. Nothing changes until it is saved. */
+    private fun LinearLayout.wordEditor() {
+        back("Words") { open(WORDS) }
+        val defaults = defaultWords().associate { it.word to it.severity }
+        val suggestion = data.suggestions.firstOrNull { it.word == word }
+        val known = word in data.words || word in defaults
+        val before = severityOf(word, defaults)
+        val now = if (known) level(before) else null
+        val chosen = choice ?: suggestion?.let { level(it.severity) } ?: now ?: 2
+        title(if (known) "Change a word" else "Add a word")
+        val about = card()
+        about.text(word, 18f, bold = true, top = 0)
+        val facts = listOfNotNull(now?.let { "Now: ${LEVELS[it]}." }, suggestion?.let { "${data.name} suggests: ${LEVELS[level(it.severity)]}." })
+        if (facts.isNotEmpty()) about.muted(facts.joinToString(" "))
+        suggestion?.reason?.takeIf(String::isNotEmpty)?.let { about.muted("\"$it\"") }
+        val options = card()
+        for (n in 3 downTo 0) options.option(LEVELS[n], "", n == chosen) { choice = n; render() }
+        muted("Nothing changes until you save.")
+        fun dismiss() {
+            if (suggestion != null) Repo.dismissSuggestion(data.uid, word).addOnFailureListener(::failed)
+        }
+        button("Save") {
+            // The same level keeps the exact weight it had.
+            val severity = if (known && chosen == now) before else LEVEL_SEVERITY[chosen]
+            val value = word
+            Repo.setWord(data.uid, value, severity).addOnSuccessListener { dismiss() }.addOnFailureListener(::failed)
+            open(WORDS)
+            if (known) saved = value to before
+            render()
+        }
+        if (suggestion != null) button("Keep it as it is", Kind.OUTLINED, 4) { dismiss(); open(WORDS) }
     }
 
     private fun LinearLayout.alertPage() {
@@ -377,13 +557,21 @@ class PersonActivity : PartnerScreen() {
     companion object {
         const val UID = "uid"
         const val EMAIL = "email"
+        const val FROM = "from"
+        const val FLAG = "flag_id"
+        const val HELP = "help_id"
+        const val REQUESTS_PAGE = "open_requests"
         private const val PERSON = "person"
-        private const val FLAG = "flag"
+        private const val ACTIVITY = 0
+        private const val APPS_TAB = 1
+        private const val SETTINGS_TAB = 2
+        private const val FLAG_PAGE = "flag"
+        private const val HELP_PAGE = "help"
         private const val MISSED = "missing"
         private const val REQUESTS = "requests"
-        private const val APPS = "apps"
         private const val DEVICES = "devices"
         private const val WORDS = "words"
+        private const val WORD = "word"
         private const val ALERTS = "alerts"
     }
 }

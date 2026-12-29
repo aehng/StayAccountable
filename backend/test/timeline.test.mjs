@@ -57,3 +57,13 @@ test('app use is one total per app since the start, longest first', () => {
   assert.deepEqual(appTotals([use('Maps', 10, 50), use('Chrome', 90, 130), use('Messages', 130, 170), use('Chrome', 170, 200)], 100),
     [['Chrome', 60], ['Messages', 40]]);
 });
+
+test('only time that has happened since monitoring started is covered', () => {
+  const at = (day, hour) => new Date(2026, 0, day, hour).getTime();
+  const days = week([status('m', 'monitoring', at(9, 12))], at(10, 18));
+  assert.equal(days[4].from, days[4].to);
+  assert.deepEqual([days[5].from, days[5].to], [0.5, 1]);
+  assert.deepEqual([days[6].from, days[6].to], [0, 0.75]);
+  assert.ok(week([], at(10, 18)).every((day) => day.from === day.to));
+  assert.deepEqual([week([{ id: 'f', at: at(10, 1), severity: 9 }], at(10, 18))[0].from], [0]);
+});

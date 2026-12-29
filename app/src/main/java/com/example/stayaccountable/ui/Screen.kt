@@ -21,14 +21,18 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.google.firebase.firestore.ListenerRegistration
 
-/** The four places in the bottom bar. */
-enum class Tab(val label: String) { PHONE("My phone"), PEOPLE("People"), WORDS("Words"), ACCOUNT("Account") }
+/** The three places in the bottom bar. */
+enum class Tab(val label: String, val icon: Int) {
+    HOME("Home", R.drawable.ic_tab_home), PEOPLE("People", R.drawable.ic_tab_people), ACCOUNT("Account", R.drawable.ic_tab_account),
+}
 
 /** Base for every screen: a scrolling column built from the pieces in the mockup. */
 abstract class Screen : AppCompatActivity() {
     private val listeners = mutableListOf<ListenerRegistration>()
     private var content: LinearLayout? = null
     private var bar: LinearLayout? = null
+
+    protected val scrolled get() = (content?.parent as? ScrollView)?.scrollY ?: 0
 
     protected fun scrollTo(y: Int) {
         (content?.parent as? ScrollView)?.post { (content?.parent as? ScrollView)?.smoothScrollTo(0, y) }
@@ -64,11 +68,17 @@ abstract class Screen : AppCompatActivity() {
             val item = TextView(this).apply {
                 text = tab.label
                 gravity = Gravity.CENTER
-                textSize = 13f
-                setTextColor(color(R.color.text))
+                textSize = 12f
+                val ink = color(if (tab == selected) R.color.primary else R.color.text_muted)
+                setTextColor(ink)
+                val icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(context, tab.icon)?.mutate()
+                icon?.setTint(ink)
+                icon?.setBounds(0, 0, dp(24), dp(24))
+                setCompoundDrawables(null, icon, null, null)
+                setPadding(0, dp(4), 0, dp(4))
                 typeface = Typeface.DEFAULT_BOLD
-                minHeight = dp(46)
-                if (tab == selected) background = box(R.color.selected, 23)
+                minHeight = dp(52)
+                if (tab == selected) background = box(R.color.selected, 18)
                 isSelected = tab == selected
                 setOnClickListener { onPick(tab) }
             }
@@ -200,6 +210,48 @@ abstract class Screen : AppCompatActivity() {
             }
             row.addView(pill, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(6) })
         }
+    }
+
+    /** A title with something to tap at the end of its line. */
+    fun ViewGroup.titleWith(value: CharSequence, action: String, onAction: () -> Unit) {
+        val row = add(LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }, 8)
+        row.addView(TextView(context).apply { text = value; textSize = 26f; typeface = Typeface.DEFAULT_BOLD; setTextColor(context.color(R.color.text)) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(TextView(context).apply {
+            text = action
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            minWidth = dp(64)
+            setTextColor(context.color(R.color.primary))
+            setOnClickListener { onAction() }
+        })
+    }
+
+    /** A warning that stays until it is dealt with. */
+    fun ViewGroup.warning(heading: String, detail: String, action: String, onAction: () -> Unit) {
+        val card = card(edge = R.color.bad)
+        card.text(heading, 16f, bold = true, top = 0)
+        card.muted(detail)
+        card.button(action) { onAction() }
+    }
+
+    /** One of a set of choices, with what it means underneath. */
+    fun ViewGroup.option(label: String, about: String, chosen: Boolean, onPick: () -> Unit) {
+        val row = add(LinearLayout(context).apply { minimumHeight = dp(48) }, 4)
+        val radio = com.google.android.material.radiobutton.MaterialRadioButton(context).apply {
+            isChecked = chosen
+            isClickable = false
+            isFocusable = false
+        }
+        row.addView(radio, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        words.text(label, bold = true, top = 6)
+        if (about.isNotEmpty()) words.muted(about, top = 1, size = 13f)
+        row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.contentDescription = "$label. $about ${if (chosen) "Selected." else ""}"
+        row.setOnClickListener { onPick() }
     }
 
     fun ViewGroup.field(hint: String, inputType: Int = InputType.TYPE_CLASS_TEXT, top: Int = 12): EditText {

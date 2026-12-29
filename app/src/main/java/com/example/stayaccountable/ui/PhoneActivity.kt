@@ -20,6 +20,7 @@ class PhoneActivity : PartnerScreen() {
     private var start = PARTNER
     private var partners: List<Person> = emptyList()
     private var partnerPhone = ""
+    private var watched: List<Person> = emptyList()
     private var requests: List<Allowed> = emptyList()
     private var invite: String? = null
     // What has been typed but not sent, kept across the redraws that live data causes.
@@ -69,6 +70,7 @@ class PhoneActivity : PartnerScreen() {
             },
         )
         listen(Repo.watchAllowed(uid) { requests = it; if (page != REASON) render() })
+        listen(Repo.watchWatching { watched = it; if (page == PARTNER) render() })
         render()
     }
 
@@ -97,7 +99,7 @@ class PhoneActivity : PartnerScreen() {
     private fun render() {
         if (!shown) return
         val column = column()
-        column.back(if (page == start) "My phone" else "Back") { goBack() }
+        column.back("Back") { goBack() }
         when (page) {
             SEES -> column.sees()
             SUGGEST -> column.suggestWordPage()
@@ -118,9 +120,33 @@ class PhoneActivity : PartnerScreen() {
     }
 
     private fun LinearLayout.partner() {
-        title("Partner")
-        heading("People who can see your record")
-        if (partners.isEmpty()) muted("No partner yet.")
+        title("People and sharing")
+        val watchOnly = Health.watchOnly(this@PhoneActivity)
+        heading("People I watch")
+        if (watched.isEmpty()) muted("Nobody yet.")
+        for (person in watched) {
+            row(personName(person.email), person.email) {
+                startActivity(
+                    Intent(this@PhoneActivity, PersonActivity::class.java)
+                        .putExtra(PersonActivity.UID, person.uid).putExtra(PersonActivity.EMAIL, person.email)
+                        .putExtra(PersonActivity.FROM, "Back"),
+                )
+            }
+        }
+        input("Their 8-character code", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS, typedCode) { typedCode = it }
+        muted(
+            if (watchOnly) "You will see their flags, app use and when monitoring is $MISSING."
+            else "This phone is monitored, so this links you both ways: you see their record and they see yours.",
+        )
+        button("Watch them", Kind.OUTLINED) {
+            val entered = typedCode.trim().uppercase()
+            if (entered.length != 8) return@button toast("Enter the 8-character code.")
+            Repo.acceptInvite(entered, mutual = !watchOnly)
+                .addOnSuccessListener { email -> typedCode = ""; toast("You are now ${personName(email)}’s partner."); render() }
+                .addOnFailureListener(::failed)
+        }
+        heading("People who can see my record")
+        if (partners.isEmpty()) muted("Nobody.")
         for (person in partners) {
             val card = card()
             card.text(personName(person.email), bold = true, top = 0)
@@ -131,29 +157,21 @@ class PhoneActivity : PartnerScreen() {
                 }
             }
         }
-        val watchOnly = Health.watchOnly(this@PhoneActivity)
-        if (!watchOnly) {
-            val code = invite
-            if (code != null) {
-                val card = card()
-                card.text(code, 32f, bold = true, top = 0).setTextIsSelectable(true)
-                card.muted("Works for 48 hours.")
-                card.button("Share") {
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, getString(R.string.invite_message, code))
-                    startActivity(Intent.createChooser(send, null))
-                }
+        if (watchOnly) {
+            muted("This phone is not monitored, so there is nothing here for anyone to see.", top = 8)
+            return
+        }
+        val code = invite
+        if (code != null) {
+            val card = card()
+            card.text(code, 32f, bold = true, top = 0).setTextIsSelectable(true)
+            card.muted("Works for 48 hours.")
+            card.button("Share") {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, getString(R.string.invite_message, code))
+                startActivity(Intent.createChooser(send, null))
             }
-            button("Invite a partner") { Repo.createInvite().addOnSuccessListener { invite = it; render() }.addOnFailureListener(::failed) }
         }
-        heading("Be someone’s partner")
-        input("8-character code", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS, typedCode) { typedCode = it }
-        button("Link", Kind.OUTLINED) {
-            val entered = typedCode.trim().uppercase()
-            if (entered.length != 8) return@button toast("Enter the 8-character code.")
-            Repo.acceptInvite(entered, mutual = !watchOnly)
-                .addOnSuccessListener { email -> typedCode = ""; toast("You are now ${personName(email)}’s partner."); render() }
-                .addOnFailureListener(::failed)
-        }
+        button("Invite someone to watch me") { Repo.createInvite().addOnSuccessListener { invite = it; render() }.addOnFailureListener(::failed) }
     }
 
     private fun LinearLayout.sees() {
