@@ -3,6 +3,7 @@ package com.example.stayaccountable.ui
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import androidx.activity.addCallback
@@ -264,8 +265,9 @@ class PersonActivity : PartnerScreen() {
     private fun LinearLayout.sketchCard(sketch: String, spots: List<Pair<String, String>>) {
         if (sketch.isEmpty()) return
         val card = card()
-        card.muted("The screen at the first find. Grey shapes are other things, with nothing in them.", top = 0)
+        card.muted("The screen at the first find. Lines are text, hills are pictures, round blocks are buttons. None of what they held is kept.", top = 0)
         card.addView(SketchView(context, sketch, spots))
+        (card.getChildAt(card.childCount - 1).layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL
     }
 
     private fun LinearLayout.missingAbout() {

@@ -345,7 +345,7 @@ function personScreen(data) {
   ];
 }
 
-// Grey shapes where things sat, and the snippets where the flagged words were.
+// Shapes where things sat, and the snippets where the flagged words were.
 function sketchCard(event) {
   const sketch = sketchOf(event.sketch);
   if (!sketch) return null;
@@ -362,7 +362,7 @@ function sketchCard(event) {
   // A computer records no snippet, so the word itself marks the place.
   const spots = (event.items ?? [event]).map((i) => [spotOf(i.spot), i.snippet || i.word]).filter(([spot]) => spot);
   return card(
-    muted('The screen at the first find. Lines are text, hills are pictures, pills are buttons. None of what they held is kept.'),
+    muted('The screen at the first find. Lines are text, hills are pictures, round blocks are buttons. None of what they held is kept.'),
     h('div', { class: sketch.tall < 1 ? 'sketch wide' : 'sketch', style: `aspect-ratio:1/${sketch.tall}` },
       sketch.blocks.map(draw),
       // Narrow things, such as a button, are widened enough to read.
