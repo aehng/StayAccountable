@@ -25,7 +25,7 @@ test('being quiet is expected after signing out or a normal shutdown', () => {
 
 test('a picture flag is not called a word', () => {
   const picture = detectionAlert({ severity: 9, app: 'Chrome', context: 'picture' }, 'sam', 'Phone');
-  assert.equal(picture.title, 'sam: explicit picture flagged');
+  assert.equal(picture.title, 'sam: revealing or explicit picture flagged');
   assert.match(picture.body, /in Chrome on Phone/);
   assert.equal(detectionAlert({ severity: 9, app: 'Chrome' }, 'sam').title, 'sam: flagged word recorded');
 });
