@@ -55,6 +55,3 @@ input { min-height: 48px; width: 100%; padding: 0 12px; border: 1px solid var(--
 #tabs button[aria-current="page"] { background: var(--selected); }
 #message { position: fixed; bottom: 72px; left: 12px; right: 12px; max-width: 30rem; margin: 0 auto; padding: 10px 14px; border-radius: 12px; background: var(--text); color: #fff; }
 #message:empty, [hidden] { display: none !important; }
-
-/* Read by the phone app so that it leaves this page unlogged. On screen, not visible. */
-.own-mark { position: fixed; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; }

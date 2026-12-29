@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
@@ -39,6 +40,7 @@ import com.stayaccountable.engine.Sites
 import com.stayaccountable.engine.SkipList
 import com.stayaccountable.engine.SkipRequest
 import com.stayaccountable.engine.Trail
+import com.stayaccountable.engine.WebApp
 import com.stayaccountable.engine.Severity
 import com.stayaccountable.engine.Word
 import com.stayaccountable.engine.WordList
@@ -147,7 +149,6 @@ class MonitorService : AccessibilityService() {
         val budget = intArrayOf(MAX_NODES)
         collect(root, emptyList(), seen, budget)
         val millis = SystemClock.elapsedRealtime() - started
-        if (ownWebApp(app, root, seen)) return
         report(app, label, seen, MAX_NODES - budget[0], millis)
         readPicture(app, label, seen)
     }
@@ -186,7 +187,7 @@ class MonitorService : AccessibilityService() {
         reader.look { screen ->
             val score = imageJudge.score(screen) ?: return@look
             val severity = ImageCheck.severity(score, pictureSensitivity) ?: return@look
-            val site = pages.site(app)
+            val site = siteOf(app, rootInActiveWindow)
             val current = open?.takeIf { it.app == app && it.site == site }
             // Alone, a picture starts an entry only now and then. Kept apart by severity, so a faint match
             // does not hide a sure one that follows it. Only that there was one is kept, never the picture.
@@ -216,7 +217,7 @@ class MonitorService : AccessibilityService() {
     private fun report(app: String, label: String, seen: List<Seen>, nodes: Int, millis: Long) {
         val screen = seen.joinToString("") { it.text + "\n" }
         val found = matcher.count(screen)
-        val site = pages.site(app)
+        val site = siteOf(app, rootInActiveWindow)
         var current = open?.takeIf { it.app == app && it.site == site }
         // Every word is noted, so that the same ones do not start another entry for a minute.
         val fresh = found.keys.count { repeats.allow(it.word, app) } > 0
@@ -263,13 +264,41 @@ class MonitorService : AccessibilityService() {
         val id = Sites.addressBar(app) ?: return false
         val bar = root.findAccessibilityNodeInfosByViewId(id).firstOrNull { it.isVisibleToUser }
         pages.see(app, bar?.text?.toString(), typing = bar?.isFocused == true)
-        return pages.site(app)?.let { skips.skipsSite(it) } == true
+        return siteOf(app, root)?.let { skips.skipsSite(it) } == true
     }
 
-    private fun ownWebApp(app: String, root: AccessibilityNodeInfo, seen: List<Seen>): Boolean {
-        val id = Sites.addressBar(app) ?: return false
-        val addressShown = root.findAccessibilityNodeInfosByViewId(id).any { it.isVisibleToUser }
-        return Sites.ownWebApp(seen.map { it.text }, addressShown)
+    /** The site in front: a home-screen web app's own address, or else what the address bar last showed. */
+    private fun siteOf(app: String, root: AccessibilityNodeInfo?): String? {
+        val id = Sites.addressBar(app) ?: return null
+        val shown = root?.findAccessibilityNodeInfosByViewId(id)?.any { it.isVisibleToUser } == true
+        val title = root?.window?.title?.toString()
+        return Sites.webApp(title, shown, webApps(app)) ?: pages.site(app)
+    }
+
+    // Read again now and then, so one added while monitoring runs is picked up.
+    private var installed: List<Pair<String, WebApp>> = emptyList()
+    private var installedAt = 0L
+
+    private fun webApps(browser: String): List<WebApp> {
+        val now = SystemClock.elapsedRealtime()
+        if (installedAt == 0L || now - installedAt > WEB_APPS_FRESH_MS) {
+            installedAt = now
+            val launchable = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            installed = packageManager.queryIntentActivities(launchable, 0)
+                .map { it.activityInfo.packageName }.distinct()
+                .filter { ".webapk" in it }
+                .mapNotNull { name ->
+                    runCatching {
+                        val info = packageManager.getApplicationInfo(name, PackageManager.GET_META_DATA)
+                        val data = info.metaData ?: return@runCatching null
+                        val url = data.getString("org.chromium.webapk.shell_apk.startUrl") ?: return@runCatching null
+                        val host = data.getString("org.chromium.webapk.shell_apk.runtimeHost").orEmpty()
+                        host to WebApp(packageManager.getApplicationLabel(info).toString(), url)
+                    }.getOrNull()
+                }
+            Log.i(TAG, "Home-screen web apps known: ${installed.size}")
+        }
+        return installed.filter { it.first == browser }.map { it.second }
     }
 
     /** Once per app or site that sounds like a bank or wallet, offers to ask the partner to skip it. */
@@ -390,6 +419,7 @@ class MonitorService : AccessibilityService() {
         private const val MAX_NODES = 3000
         private const val PICTURE_EVERY_MS = 4000L
         private const val LOOK_EVERY_MS = 30_000L
+        private const val WEB_APPS_FRESH_MS = 60_000L
         private const val ENTRY_OPEN_MS = 20_000L
         private const val FIRST_LOOK_MS = 1500L
         private const val RECHECK_DELAY_MS = 4000L

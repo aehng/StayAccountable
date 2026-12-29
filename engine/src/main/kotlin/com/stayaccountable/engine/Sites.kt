@@ -1,5 +1,8 @@
 package com.stayaccountable.engine
 
+/** A web app the browser has put on the home screen. */
+data class WebApp(val name: String, val startUrl: String)
+
 /** Websites whose pages are not read, and how to tell which site a browser is showing. */
 object Sites {
     private val ADDRESS_BARS = mapOf(
@@ -20,11 +23,6 @@ object Sites {
     // Our own website shows a partner's flagged words, which must not be logged against whoever is reading them.
     private val OWN = setOf("stayaccountable-4830c.web.app", "stayaccountable-4830c.firebaseapp.com")
 
-    /** Text the web page carries for screen readers, for when it runs from the home screen with no address bar. */
-    const val OWN_MARK = "StayAccountable own page"
-
-    fun ownWebApp(texts: List<String>, addressShown: Boolean) = !addressShown && OWN_MARK in texts
-
     private val HOST = Regex("(?:[a-z0-9-]+\\.)+[a-z]{2,}")
 
     fun addressBar(packageName: String): String? = ADDRESS_BARS[packageName]
@@ -35,6 +33,15 @@ object Sites {
         if (address.any(Char::isWhitespace)) return null
         val host = address.substringAfter("://").takeWhile { it !in "/?#:" }.removePrefix("www.")
         return host.takeIf(HOST::matches)
+    }
+
+    /**
+     * The site of a web app run from the home screen, which shows no address bar. Its window is titled with
+     * its name, and the browser records the address each one was installed from.
+     */
+    fun webApp(windowTitle: String?, addressShown: Boolean, installed: List<WebApp>): String? {
+        if (addressShown || windowTitle == null) return null
+        return installed.filter { it.name == windowTitle }.mapNotNull { host(it.startUrl) }.distinct().singleOrNull()
     }
 
     fun skip(host: String, approved: Set<String> = emptySet()): Boolean =
