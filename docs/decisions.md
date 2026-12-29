@@ -36,13 +36,17 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 - A push sent with the service account reached a phone, but the full path (a stopped phone to the partner's notification) has not been tried on the live project.
 - A partner who only uses Windows gets no notifications.
 - Android reboot and true offline behaviour have not been tested. Nothing has been tested on a real phone since the rewrite.
-- The Windows tray window has not been tried by hand, and it has no installer. It records time in each program, not counting the lock screen or 10 minutes with no key or mouse.
+- The Windows tray window has not been tried by hand, and it has no installer. Its picture check has not been run on an unlocked screen. It records time in each program, not counting the lock screen or 10 minutes with no key or mouse.
 - Desktop sign-in may be refused if the Firebase API key is restricted to Android.
 - Anyone signed in as the monitored person can post false "healthy" check-ins with their own tools. Guarding against that needs device attestation.
 - No privacy policy yet, and Google Play's rules on partner monitoring are unresolved, so distribute by direct install.
 
 ## Checking pictures
 Every 30 seconds with the screen on, in apps whose text is read, a picture of the screen goes to a 3.4 MB classifier on the phone and is then dropped. A flag holds only the app, time and score, at most once per app and severity in five minutes. A partner chooses the sensitivity. Flags start at 0.2 (most sensitive, the default), 0.3 (middle) or 0.9 (least sensitive), medium below 0.9 and high from 0.9. On 575 adult swimsuit listing photos the three flag 78%, 66% and 3% of worn ones and 16%, 9% and none of unworn ones. On adult catalogue photos of underwear and swimwear, 49% scored 0.2 or more and 10% 0.9 or more; on everyday photos, 2% and none. Skipped apps and sites are never pictured. Protected windows, such as a browser's private mode, give no picture.
+
+## Windows judging
+
+The Windows program uses the phone's own models, rules and record format: the words around a match with private-looking text removed, the context label and level, and a picture check of the window in front every 30 seconds at the partner's sensitivity. Models run on the computer. A picture is held in memory, scored and dropped. Password managers, bank websites and our own site are neither read nor pictured. Windows has no skip requests, so only those built-in lists apply. With nobody at the computer for 10 minutes, an unchanged screen is not flagged again.
 
 ## Removing a device
 Only a partner can remove one (for a wiped or replaced device), so the monitored person cannot hide a device. Removing ends its open Missing spell. If it checks in again it returns. The record of what it saw stays.
