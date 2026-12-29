@@ -17,6 +17,9 @@ object Sites {
         "robinhood.com", "coinbase.com", "paypal.com", "venmo.com", "bitwarden.com", "lastpass.com", "1password.com",
     )
 
+    // Our own website shows a partner's flagged words, which must not be logged against whoever is reading them.
+    private val OWN = setOf("stayaccountable-4830c.web.app", "stayaccountable-4830c.firebaseapp.com")
+
     private val HOST = Regex("(?:[a-z0-9-]+\\.)+[a-z]{2,}")
 
     fun addressBar(packageName: String): String? = ADDRESS_BARS[packageName]
@@ -30,7 +33,7 @@ object Sites {
     }
 
     fun skip(host: String, approved: Set<String> = emptySet()): Boolean =
-        (BANKS + approved).any { host == it || host.endsWith(".$it") }
+        (BANKS + OWN + approved).any { host == it || host.endsWith(".$it") }
 }
 
 /** The site each browser was last seen on. Browsers hide the address bar while a page is scrolled. */

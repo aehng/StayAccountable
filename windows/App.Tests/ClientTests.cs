@@ -165,4 +165,36 @@ public class ClientTests
         Assert.Equal("k1", config.ApiKey);
         Assert.Contains("/projects/p1/", config.FirestoreUrl + "/projects/" + config.ProjectId + "/");
     }
+
+    [Fact]
+    public void WhatIsTypedInAPasswordBoxIsNotRead()
+    {
+        var text = "";
+        var thread = new Thread(() =>
+        {
+            using var form = new System.Windows.Forms.Form();
+            form.Controls.Add(new System.Windows.Forms.TextBox { Text = "plain words" });
+            form.Controls.Add(new System.Windows.Forms.TextBox { Top = 40, UseSystemPasswordChar = true, Text = "hiddenword" });
+            form.Shown += async (_, _) =>
+            {
+                var handle = form.Handle;
+                text = await Task.Run(() => ScreenReader.Read(handle));
+                form.Close();
+            };
+            System.Windows.Forms.Application.Run(form);
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        Assert.Contains("plain words", text);
+        Assert.DoesNotContain("hiddenword", text);
+    }
+
+    [Theory]
+    [InlineData("https://stayaccountable-4830c.web.app/", true)]
+    [InlineData("https://stayaccountable-4830c.firebaseapp.com/__/auth/handler", true)]
+    [InlineData("https://stayaccountable-4830c.web.app.example.com/", false)]
+    [InlineData("https://example.com/?from=https://stayaccountable-4830c.web.app/", false)]
+    [InlineData("plain words", false)]
+    public void OurOwnWebsiteIsRecognised(string address, bool ours) => Assert.Equal(ours, ScreenReader.OurSite(address));
 }
