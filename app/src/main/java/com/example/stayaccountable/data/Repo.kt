@@ -168,8 +168,9 @@ object Repo {
             mapOf("app" to app, "from" to from, "to" to to, "deviceId" to deviceId(context), "createdAt" to FieldValue.serverTimestamp()),
         )
 
-    fun watchUsage(owner: String, onChange: (List<Usage>) -> Unit): ListenerRegistration =
-        userDoc(owner).collection("usage").orderBy("from", Query.Direction.DESCENDING).limit(60)
+    /** Every stretch that started at [since] or later, so a day's totals are whole. */
+    fun watchUsage(owner: String, since: Long, onChange: (List<Usage>) -> Unit): ListenerRegistration =
+        userDoc(owner).collection("usage").whereGreaterThanOrEqualTo("from", since)
             .addSnapshotListener { snapshot, _ ->
                 snapshot?.let { s ->
                     onChange(s.documents.map { Usage(it.getString("app").orEmpty(), it.getLong("from") ?: 0, it.getLong("to") ?: 0) })
