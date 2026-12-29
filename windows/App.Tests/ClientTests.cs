@@ -1,3 +1,4 @@
+using StayAccountable.Engine;
 using System.IO;
 using System.Net.Http;
 using System.Text.Json.Nodes;
@@ -26,13 +27,81 @@ public class ClientTests
         return cloud;
     }
 
+    private static ScreenEntry Found(params (string Word, int Severity)[] words)
+    {
+        var entry = new ScreenEntry();
+        foreach (var (word, severity) in words) entry.Add(word, severity, 1);
+        return entry;
+    }
+
+    [Fact]
+    public void ScreensOfOneSiteCloseTogetherShareAVisit()
+    {
+        var file = TempFile();
+        var visits = new Visits(file);
+        var first = visits.Id("chrome", "example.com", 0);
+        Assert.Equal(first, new Visits(file).Id("chrome", "example.com", 4 * 60_000));
+        Assert.NotEqual(first, visits.Id("chrome", "other.example", 4 * 60_000));
+        Assert.NotEqual(first, visits.Id("chrome", "example.com", 10 * 60_000));
+        Assert.DoesNotContain("other.example", File.ReadAllText(file));
+    }
+
+    [EmulatorFact]
+    public async Task AHealthPageIsRecordedAsHeldAtMedium()
+    {
+        var cloud = await SignedIn();
+        var entry = new ScreenEntry();
+        entry.Add("penis", 8, 1, context: "likely", listed: 8, health: true);
+        var record = Event.Detection("d1", "chrome", entry);
+        await cloud.Write(record);
+        var fields = (await cloud.Get($"users/{cloud.Uid}/events/{record.Id}"))!["fields"]!;
+        Assert.Equal("7", (string?)fields["severity"]!["integerValue"]);
+        Assert.Equal("8", (string?)fields["listed"]!["integerValue"]);
+        Assert.True((bool?)fields["health"]!["booleanValue"]);
+    }
+
+    [EmulatorFact]
+    public async Task ContextAndPicturesAreRecordedAsThePhoneRecordsThem()
+    {
+        var cloud = await SignedIn();
+        var entry = new ScreenEntry { Sketch = "~KAAAAA" };
+        entry.Add("cat", 8, 2, "KKTC", "a cat sat here", "typed in a text box", "likely", 9.5, listed: 3);
+        entry.Add("dog", 4, 1, listed: 4);
+        entry.Picture(5, 0.5);
+        var words = Event.Detection("d1", "chrome", entry, 1_000, "visit-1");
+        await cloud.Write(words);
+        var alone = new ScreenEntry();
+        alone.Picture(9, 0.95);
+        var picture = Event.Detection("d1", "chrome", alone);
+        await cloud.Write(picture);
+
+        var fields = (await cloud.Get($"users/{cloud.Uid}/events/{words.Id}"))!["fields"]!;
+        Assert.Equal("cat", (string?)fields["word"]!["stringValue"]);
+        Assert.Equal("visit-1", (string?)fields["visit"]!["stringValue"]);
+        Assert.Equal("1000", (string?)fields["at"]!["integerValue"]);
+        Assert.Equal("10", (string?)fields["severity"]!["integerValue"]);
+        Assert.Equal("a cat sat here", (string?)fields["snippet"]!["stringValue"]);
+        Assert.Equal("likely", (string?)fields["context"]!["stringValue"]);
+        Assert.Equal("KKTC", (string?)fields["spot"]!["stringValue"]);
+        Assert.True((bool?)fields["picture"]!["booleanValue"]);
+        Assert.Equal(3, fields["items"]!["arrayValue"]!["values"]!.AsArray().Count);
+
+        fields = (await cloud.Get($"users/{cloud.Uid}/events/{picture.Id}"))!["fields"]!;
+        Assert.Equal("picture", (string?)fields["word"]!["stringValue"]);
+        Assert.Equal("picture", (string?)fields["context"]!["stringValue"]);
+        Assert.Equal(0.95, (double?)fields["score"]!["doubleValue"]);
+        Assert.Null(fields["items"]);
+        Assert.Null(fields["picture"]);
+        Assert.Null(await cloud.PictureLevel());
+    }
+
     [EmulatorFact]
     public async Task HeartbeatsEventsAndInvitesAreAcceptedByTheSecurityRules()
     {
         var cloud = await SignedIn();
         await cloud.Heartbeat("d1", "Test PC", "ok");
         await cloud.Heartbeat("d1", "Test PC", "paused");
-        await cloud.Write(Event.Detection("d1", "cat", 8, "notepad"));
+        await cloud.Write(Event.Detection("d1", "notepad", Found(("cat", 8))));
         var code = await cloud.CreateInvite();
 
         Assert.Equal(8, code.Length);
@@ -47,7 +116,7 @@ public class ClientTests
         var file = TempFile();
         var offline = new Outbox(file);
         offline.Add(Event.StatusChange("d1", "monitoring"));
-        offline.Add(Event.Detection("d1", "cat", 8, "notepad"));
+        offline.Add(Event.Detection("d1", "notepad", Found(("cat", 8))));
         var unreachable = new Cloud(Config with { FirestoreUrl = "http://127.0.0.1:1/v1" }, cloud.Session);
         await offline.Flush(unreachable);
         Assert.Equal(2, offline.Count);
@@ -136,6 +205,7 @@ public class ClientTests
     public void ScreenReaderSeesTheTextOfAWindow()
     {
         string? text = null;
+        bool typed = false, labelTyped = true;
         var thread = new Thread(() =>
         {
             using var form = new Form { Text = "Reader test", Width = 400, Height = 300 };
@@ -145,7 +215,10 @@ public class ClientTests
             {
                 var handle = form.Handle;
                 // UI Automation must be called from another thread than the window's.
-                text = await Task.Run(() => ScreenReader.Read(handle));
+                var look = await Task.Run(() => ScreenReader.Look(handle));
+                text = look.Text;
+                typed = look.Pieces.Any(p => p.Editable && p.Text.Contains("zebra"));
+                labelTyped = look.Pieces.Any(p => p.Editable && p.Text.Contains("giraffe"));
                 form.Close();
             };
             Application.Run(form);
@@ -155,6 +228,8 @@ public class ClientTests
         Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
         Assert.Contains("zebra", text);
         Assert.Contains("giraffe", text);
+        Assert.True(typed);
+        Assert.False(labelTyped);
     }
 
     [Theory]

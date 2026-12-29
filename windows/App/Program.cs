@@ -78,6 +78,7 @@ internal class Tray : ApplicationContext
         _ = menu.Handle; // needed for BeginInvoke before the menu is first opened
         Show();
         _ = Task.Run(() => monitor.Run(stop.Token));
+        _ = CheckModels();
     }
 
     private void Show()
@@ -85,6 +86,18 @@ internal class Tray : ApplicationContext
         status.Text = $"Monitoring is on ({cloud.Session!.Email})";
         icon.Text = "StayAccountable: monitoring";
         icon.Icon = SystemIcons.Shield;
+    }
+
+    /// <summary>Without the models words are still recorded, so this is said rather than left to fail quietly.</summary>
+    private async Task CheckModels()
+    {
+        var problem = await Task.Run(MonitorLoop.ModelProblem);
+        if (problem == null) return;
+        status.Text = "Words only: pictures and context cannot be checked";
+        icon.Icon = SystemIcons.Warning;
+        MessageBox.Show("Pictures and the words around a match cannot be checked on this computer. Install the Microsoft " +
+            $"Visual C++ Redistributable (x64) from https://aka.ms/vs/17/release/vc_redist.x64.exe and start StayAccountable again.\n\n{problem}",
+            "StayAccountable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private static bool Confirm(string question) =>
@@ -168,9 +181,10 @@ internal class SignInForm : Form
             new Label
             {
                 AutoSize = true, MaximumSize = new Size(320, 0), Margin = new Padding(3, 0, 3, 16),
-                Text = "While you are signed in, StayAccountable reads the text of the window in front. When a listed word " +
-                       "appears it records the word, the program and the time, and your partner can see that record. " +
-                       "Other screen text is not stored or sent.",
+                Text = "While you are signed in, StayAccountable reads the text of the window in front and checks a picture " +
+                       "of it for explicit images, all on this computer. When a listed word or such an image appears it " +
+                       "records the word, a few words around it, the program and the time, and your partner can see that record. " +
+                       "Pictures are never saved or sent, and other screen text is not stored or sent. Password managers and banks are left alone.",
             },
             google, email, password, signIn, create, error,
         });

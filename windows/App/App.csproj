@@ -2,6 +2,9 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- One platform, so the model runtime sits beside the program and is loaded before Windows' own older copy. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWindowsForms>true</UseWindowsForms>
@@ -9,11 +12,32 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>StayAccountable</AssemblyName>
     <RootNamespace>StayAccountable.Client</RootNamespace>
+    <!-- Window positions in real pixels, so a picture of a window covers that window. -->
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine/Engine.csproj" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.22.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <None Include="../../spec/wordlists/default.csv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../app/google-services.json" Condition="Exists('../../app/google-services.json')" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- The phone's two models. The Android build fetches the context model and checks it (app/build.gradle.kts). -->
+  <ItemGroup>
+    <None Include="../../app/src/main/assets/image.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../app/build/context-model/context.onnx;../../app/build/context-model/context-vocab.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- The C++ runtime the model library needs, carried with the program. Not every PC has a recent one. -->
+  <ItemGroup>
+    <VCRuntime Include="$(ProgramFiles)\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT\*140*.dll" />
+    <VCRuntime Include="$(MSBuildProgramFiles32)\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT\*140*.dll" />
+    <None Include="@(VCRuntime)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- A release without it would not check anything on a PC that lacks a recent one. -->
+  <Target Name="NeedVCRuntime" BeforeTargets="Build" Condition="'$(Configuration)' == 'Release' And '@(VCRuntime)' == ''">
+    <Error Text="No Visual C++ runtime to ship. Build releases on a PC with Visual Studio or its Build Tools." />
+  </Target>
+  <Target Name="NeedContextModel" BeforeTargets="Build" Condition="!Exists('../../app/build/context-model/context.onnx')">
+    <Error Text="The context model is missing. Run: gradlew :app:fetchModel" />
+  </Target>
 </Project>
