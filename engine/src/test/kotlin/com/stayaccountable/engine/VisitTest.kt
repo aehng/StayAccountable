@@ -28,7 +28,9 @@ class VisitTest {
 class FormulaTest {
     private val cases = File(System.getProperty("spec.dir"), "formula-cases.tsv").readLines().filter { it.isNotEmpty() }.map { line ->
         val (items, words) = line.split('\t')
-        items.split(',').map { Formula.Part(it.removeSuffix("h").toInt(), if (it.endsWith("h")) "harmless" else null) } to words
+        items.split(',').map {
+            Formula.Part(it.trimEnd('h', 'm').toInt(), if (it.endsWith("h")) "harmless" else null, health = it.endsWith("m"))
+        } to words
     }
 
     @Test
@@ -39,7 +41,8 @@ class FormulaTest {
     fun `the score shown is the score recorded`() = cases.forEach { (parts, _) ->
         val entry = ScreenEntry()
         parts.forEachIndexed { i, part ->
-            entry.add("w$i", part.severity, part.severity, 1, part.context?.let { mapOf("context" to it) } ?: emptyMap())
+            val detail = listOfNotNull(part.context?.let { "context" to it }, ("health" to true).takeIf { part.health }).toMap()
+            entry.add(if (part.health) listOf("penis", "vagina", "vulva")[i] else "w$i", part.severity, part.severity, 1, detail)
         }
         assertEquals(entry.severity, Formula.score(parts))
     }

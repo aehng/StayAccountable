@@ -3,7 +3,7 @@ package com.stayaccountable.engine
 /** Puts a screen's score, and why a partner was or was not alerted, into words. The web has the same. */
 object Formula {
     /** One item as recorded: the level it counted at, and the context model's label if there was one. */
-    data class Part(val severity: Int, val context: String?)
+    data class Part(val severity: Int, val context: String?, val health: Boolean = false)
 
     val PRESETS = listOf("strict" to "Strict", "balanced" to "Balanced", "relaxed" to "Relaxed", "off" to "Off")
 
@@ -30,6 +30,7 @@ object Formula {
         val terms = added.mapIndexed { i, part -> "${part.severity}${listOf("", "÷2", "÷4")[i]}" }.joinToString(" + ")
         val total = "${quarters / 4}${listOf("", ".25", ".5", ".75")[quarters % 4]}"
         val end = when {
+            ranked.any { it.health } && quarters > Severity.HEALTH_CAP * 4 -> ", held at 7 on a health or anatomy page"
             quarters / 4 > 10 || (quarters / 4 == 10 && quarters % 4 > 0) -> ", capped at 10"
             quarters % 4 > 0 -> ", rounded down to ${quarters / 4}"
             else -> ""
@@ -41,7 +42,8 @@ object Formula {
         val ranked = parts.sortedByDescending { it.severity }
         if (ranked.isEmpty()) return 0
         val added = listOf(ranked[0]) + ranked.drop(1).filterNot { it.context == "harmless" }.take(2)
-        return minOf(added.mapIndexed { i, part -> part.severity * (4 shr i) }.sum() / 4, 10)
+        val most = if (ranked.any { it.health }) Severity.HEALTH_CAP else 10
+        return minOf(added.mapIndexed { i, part -> part.severity * (4 shr i) }.sum() / 4, most)
     }
 
     fun context(label: String?) = when (label) {

@@ -9,3 +9,6 @@
 6,5h,3h	6
 8h,4,2	8 + 4÷2 + 2÷4 = 10.5, capped at 10
 4,4,4,4	4 + 4÷2 + 4÷4 = 7
+7m,7m	7 + 7÷2 = 10.5, held at 7 on a health or anatomy page
+7m,6m,4	7 + 6÷2 + 4÷4 = 11, held at 7 on a health or anatomy page
+7m	7

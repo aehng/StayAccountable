@@ -101,6 +101,8 @@ class MonitorService : AccessibilityService() {
         lateinit var visit: String
         // Uses of a word already put to the model, so each is judged once.
         val judged = HashSet<String>()
+        /** A health or anatomy page has been seen in this entry. */
+        var health = false
         // Words are placed on the sketch only from the first read; later ones may have scrolled.
         var read = false
     }
@@ -307,17 +309,22 @@ class MonitorService : AccessibilityService() {
             val first = !current.read
             current.read = true
             if (current.entry.sketch == null) current.entry.sketch = sketch(boxes)
+            // Scrolled down, an article loses its health words; on one website the entry remembers them.
+            val healthScreen = Severity.isHealthPage(screen)
+            if (healthScreen) current.health = true
+            val health = healthScreen || (site != null && current.health)
             for ((word, times) in found) {
                 val known = current.entry.has(word.word)
                 if (known) {
                     current.entry.seen(word.word, times)
-                    // A harmless first use must not speak for a later one.
-                    if (!current.entry.isHarmless(word.word)) continue
+                    // A harmless first use, or one on a health page, must not speak for a later one.
+                    if (!current.entry.opensTo(word.word, health)) continue
                 }
-                val detail = describe(word.word, seen, place = first, current.judged) ?: if (known) continue else emptyMap()
+                val described = describe(word.word, seen, place = first, current.judged) ?: if (known) continue else emptyMap()
+                val detail = if (health) described + ("health" to true) else described
                 judged += "${word.word}:${detail["context"]}:${detail["score"]}"
                 // Explicit context makes it high and harmless context lowers it.
-                val severity = Severity.inContext(word.severity, detail["context"] as? String)
+                val severity = Severity.inContext(word.severity, detail["context"] as? String, word.word, detail["snippet"] as? String ?: "")
                 if (known) current.entry.offer(word.word, severity, word.severity, detail)
                 else current.entry.add(word.word, severity, word.severity, times, detail)
             }

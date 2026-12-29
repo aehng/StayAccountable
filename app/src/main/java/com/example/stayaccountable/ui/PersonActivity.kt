@@ -254,7 +254,7 @@ class PersonActivity : PartnerScreen() {
         formulaCards(event, showWord)
         if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
         else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }
-        muted("At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. No picture is taken.", top = 16, size = 13f)
+        muted("At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent.", top = 16, size = 13f)
     }
 
     private fun LinearLayout.pictureFlag(event: Event, tag: Tag) {
@@ -273,9 +273,9 @@ class PersonActivity : PartnerScreen() {
      */
     private fun LinearLayout.formulaCards(event: Event, shown: Boolean) {
         val recorded = event.items.ifEmpty {
-            listOf(Item(event.word, event.severity, 1, "", context = event.context.ifEmpty { null }, listed = event.listed))
+            listOf(Item(event.word, event.severity, 1, "", context = event.context.ifEmpty { null }, listed = event.listed, health = event.health))
         }
-        val parts = recorded.map { Formula.Part(it.severity, it.context) to it }
+        val parts = recorded.map { Formula.Part(it.severity, it.context, it.health) to it }
         val left = parts.toMutableList()
         val made = card()
         made.text("What made up the score: ${event.severity} of 10", bold = true, top = 0)

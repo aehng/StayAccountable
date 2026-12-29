@@ -30,12 +30,13 @@ export function arithmetic(parts) {
   const terms = added.map((p, i) => `${p.severity}${['', '÷2', '÷4'][i]}`).join(' + ');
   if (added.length === 1) return terms;
   const whole = Math.floor(quarters / 4);
-  const end = quarters > 40 ? ', capped at 10' : quarters % 4 ? `, rounded down to ${whole}` : '';
+  const held = parts.some((p) => p.health);
+  const end = held && quarters > 28 ? ', held at 7 on a health or anatomy page' : quarters > 40 ? ', capped at 10' : quarters % 4 ? `, rounded down to ${whole}` : '';
   return `${terms} = ${quarters / 4}${end}`;
 }
 
 export const score = (parts) => (parts.length
-  ? Math.min(Math.floor(counted(strongest(parts)).reduce((sum, p, i) => sum + p.severity * (4 >> i), 0) / 4), 10) : 0);
+  ? Math.min(Math.floor(counted(strongest(parts)).reduce((sum, p, i) => sum + p.severity * (4 >> i), 0) / 4), parts.some((p) => p.health) ? 7 : 10) : 0);
 
 export const context = (label) => ({
   likely: 'context looks explicit', harmless: 'context looks harmless', unclear: 'context is unclear', picture: 'picture check',

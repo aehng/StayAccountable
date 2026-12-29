@@ -73,3 +73,44 @@ public class VisitTests
         Assert.Equal("v3", Next(first, 999_999).Id);
     }
 }
+
+public class HealthPageTests
+{
+    [Fact]
+    public void AKissInACartoonIsNotRaisedButElsewhereItIs()
+    {
+        Assert.Equal(2, Severity.InContext(2, "likely", "kiss", "cartoon swans flirt and kiss"));
+        Assert.Equal(8, Severity.InContext(2, "likely", "kiss", "hot girls kiss and grind"));
+        Assert.Equal(8, Severity.InContext(2, "likely", "bikini", "cartoon bikini"));
+    }
+
+    private const string Anatomy = "Anatomy of the penis and testicles - symptoms and treatment";
+    private const string Explicit = "she sucked on her nipples while he stroked his penis";
+
+    private static ScreenEntry Screen(string text, params (string Word, int Listed)[] words)
+    {
+        var entry = new ScreenEntry();
+        var health = Severity.IsHealthPage(text);
+        foreach (var (word, listed) in words)
+            entry.Add(word, Severity.InContext(listed, "likely"), 1, context: "likely", listed: listed, health: health);
+        return entry;
+    }
+
+    [Fact]
+    public void AnAnatomyPageIsMediumAndExplicitTextWithTheSameWordsIsHigh()
+    {
+        Assert.Equal(7, Screen(Anatomy, ("penis", 7), ("testicles", 6)).Severity);
+        Assert.All(Screen(Anatomy, ("penis", 7)).Items, i => Assert.True(i.Health && i.Severity == 7));
+        Assert.Equal(10, Screen(Explicit, ("nipples", 6), ("penis", 7)).Severity);
+    }
+
+    [Fact]
+    public void ACrudeWordOrAPictureKeepsItHigh()
+    {
+        Assert.Equal(10, Screen(Anatomy, ("penis", 7), ("porn", 10)).Severity);
+        var pictured = Screen(Anatomy, ("penis", 7));
+        pictured.Picture(8, 0.9);
+        Assert.Equal(10, pictured.Severity);
+        Assert.All(pictured.Items, i => Assert.False(i.Health));
+    }
+}

@@ -143,8 +143,36 @@ public class RepeatFilter(long windowMs = 60_000, Func<long>? clock = null)
 /// <summary>How context changes a match, as the phone's Severity does.</summary>
 public static class Severity
 {
-    public static int InContext(int severity, string? label) => label switch
+    /** The most a word that health writing uses plainly counts for on a health or anatomy page: Medium. */
+    public const int HealthCap = 7;
+
+    private static readonly HashSet<string> Clinical = new()
     {
+        "breast", "breasts", "nipple", "nipples", "vagina", "vulva", "clitoris", "clit", "penis", "testicles", "scrotum",
+        "anus", "buttocks", "sex", "intercourse", "orgasm", "orgasms", "climax", "erection", "aroused", "masturbation",
+        "masturbate", "masturbating", "vibrator", "sex toys",
+    };
+
+    private static readonly System.Text.RegularExpressions.Regex HealthWords = new(
+        @"\b(anatomy|anatomical|physiology|symptoms?|diagnosis|medical|health|disease|infection|cancer|glands?|tissue|nerves?|treatment|wikipedia)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    public static bool IsClinical(string word) => Clinical.Contains(word);
+
+    /** Two different health words on a screen. One alone turns up in too much other writing. */
+    public static bool IsHealthPage(string screen) =>
+        HealthWords.Matches(screen).Select(m => m.Value.ToLowerInvariant().TrimEnd('s')).Distinct().Take(2).Count() == 2;
+
+    private static readonly HashSet<string> Affection = new() { "kiss", "flirt", "romance" };
+
+    private static readonly System.Text.RegularExpressions.Regex Story = new(
+        @"\b(cartoons?|animated|animation|children['’]s|fairy ?tales?|puppets?|disney|pixar)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /** The model calls a kiss in a cartoon or a children's story explicit, so there "likely" does not raise the everyday words. */
+    public static int InContext(int severity, string? label, string word = "", string around = "") => label switch
+    {
+        "likely" when Affection.Contains(word) && Story.IsMatch(around) => severity,
         "likely" => Math.Max(severity, 8),
         "harmless" => severity >= 8 ? 5 : severity >= 5 ? 3 : severity,
         _ => severity,
@@ -154,12 +182,13 @@ public static class Severity
 /// <summary>One thing found on a screen. <see cref="Listed"/> is the word list's level before context.</summary>
 public record Item(
     string Word, int Severity, int Count, string? Spot = null, string? Snippet = null, string? Where = null,
-    string? Context = null, double? Score = null, int? Listed = null);
+    string? Context = null, double? Score = null, int? Listed = null, bool Health = false);
 
 /// <summary>
 /// Everything found on one screen, recorded as one entry. It scores the strongest item, plus half the
 /// second and a quarter of the third, up to 10. A repeat adds nothing, and neither does an item judged
-/// harmless unless it is the strongest thing there.
+/// harmless unless it is the strongest thing there. A screen of health or anatomy writing is held at Medium:
+/// the words it uses plainly count 7 at most, and so does the screen, unless something else there counts 5 or more.
 /// </summary>
 public class ScreenEntry
 {
@@ -175,8 +204,8 @@ public class ScreenEntry
 
     public void Add(
         string word, int severity, int count, string? spot = null, string? snippet = null, string? where = null,
-        string? context = null, double? score = null, int? listed = null) =>
-        found[word] = new Item(word, severity, count, spot, snippet, where, context, score, listed);
+        string? context = null, double? score = null, int? listed = null, bool health = false) =>
+        found[word] = new Item(word, severity, count, spot, snippet, where, context, score, listed, health);
 
     /** Read again: the count is the most seen at once. */
     public void Seen(string word, int count)
@@ -194,7 +223,23 @@ public class ScreenEntry
             : before with { Count = checks };
     }
 
-    public List<Item> Items => found.Values.OrderByDescending(i => i.Severity).ToList();
+    private static bool Plain(Item item) => item.Health && Engine.Severity.IsClinical(item.Word);
+
+    private bool Held => found.Values.Any(Plain) && !found.Values.Any(i => !Plain(i) && i.Severity >= 5);
+
+    /** Strongest first, as they count. Health is kept only when it held the score down. */
+    public List<Item> Items
+    {
+        get
+        {
+            var held = Held;
+            return found.Values
+                .Select(i => !held ? i with { Health = false }
+                    : i.Severity <= Engine.Severity.HealthCap ? i
+                    : i with { Severity = Engine.Severity.HealthCap, Listed = i.Listed ?? i.Severity })
+                .OrderByDescending(i => i.Severity).ToList();
+        }
+    }
 
     /** The strongest word, or the picture when that is all there is. */
     public string Lead => (Items.FirstOrDefault(i => i.Word != PictureWord) ?? Items[0]).Word;
@@ -207,7 +252,7 @@ public class ScreenEntry
             if (ranked.Count == 0) return 0;
             var more = ranked.Skip(1).Where(i => i.Context != "harmless").ToList();
             var quarters = ranked[0].Severity * 4 + (more.Count > 0 ? more[0].Severity * 2 : 0) + (more.Count > 1 ? more[1].Severity : 0);
-            return Math.Min(quarters / 4, 10);
+            return Math.Min(quarters / 4, Held ? Engine.Severity.HealthCap : 10);
         }
     }
 }
