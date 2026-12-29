@@ -41,6 +41,8 @@ public static class ScreenReader
         return null;
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
+
     public static string Read(IntPtr window) => Look(window).Text;
 
     public static Shown Look(IntPtr window)
@@ -62,6 +64,16 @@ public static class ScreenReader
         var frame = System.Windows.Rect.Empty;
         Box Place(System.Windows.Rect r) =>
             new((int)(r.Left - frame.Left), (int)(r.Top - frame.Top), (int)(r.Right - frame.Left), (int)(r.Bottom - frame.Top));
+        // A line of ordinary text, at this window's scaling.
+        var line = (int)(20 * Math.Max(96, GetDpiForWindow(window)) / 96);
+        void Draw(AutomationElement element, System.Windows.Rect bounds, bool leaf, int chars)
+        {
+            if (frame.IsEmpty || bounds.IsEmpty) return;
+            var box = Place(bounds);
+            var type = element.Cached.ControlType.ProgrammaticName.Split('.')[^1];
+            if (Engine.Sketch.What(type, leaf, chars, box, (int)frame.Width, (int)frame.Height, line) is { } kind)
+                blocks.Add(box with { Kind = kind });
+        }
         using (cache.Activate())
         {
             var walker = TreeWalker.ControlViewWalker;
@@ -88,8 +100,10 @@ public static class ScreenReader
                             text.AppendLine(range.GetText(MaxDocumentChars));
                             documents.Add(range);
                             // One rectangle for each line on screen.
-                            if (!frame.IsEmpty) blocks.AddRange(range.GetBoundingRectangles().Select(Place));
+                            if (!frame.IsEmpty) blocks.AddRange(range.GetBoundingRectangles().Select(r => Place(r) with { Kind = 2 }));
                         }
+                        // A box to type in is drawn around its words.
+                        if (element.Cached.ControlType == ControlType.Edit) Draw(element, bounds, true, 0);
                         continue;
                     }
                     var value = element.TryGetCachedPattern(ValuePattern.Pattern, out var v) ? ((ValuePattern)v).Cached.Value : null;
@@ -97,10 +111,9 @@ public static class ScreenReader
                     var children = 0;
                     for (var child = walker.GetFirstChild(element, cache); child != null; child = walker.GetNextSibling(child, cache), children++)
                         queue.Enqueue(child);
-                    // The things themselves are drawn, not what holds them.
+                    if (seen > 0) Draw(element, bounds, children == 0, element.Cached.Name.Length);
                     if (seen > 0 && children == 0 && !frame.IsEmpty && !bounds.IsEmpty)
                     {
-                        blocks.Add(Place(bounds));
                         // A box's own words are its value, not its name.
                         named.Add(($"{element.Cached.Name}\n{value}", Place(bounds)));
                     }

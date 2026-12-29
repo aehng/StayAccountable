@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -15,7 +16,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Draws a [Sketch]: grey shapes where things sat, and the snippets where the flagged words were. */
+/** Draws a [Sketch]: shapes where things sat, and the snippets where the flagged words were. */
 @SuppressLint("ViewConstructor")
 class SketchView(context: Context, sketch: String, spots: List<Pair<String, String>>) : View(context) {
     private val decoded = Sketch.decode(sketch)
@@ -27,9 +28,57 @@ class SketchView(context: Context, sketch: String, spots: List<Pair<String, Stri
         strokeWidth = density
         color = context.getColor(R.color.outline)
     }
+    private val faint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.sketch_card) }
     private val words = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 10 * resources.displayMetrics.scaledDensity
         color = context.getColor(R.color.text)
+    }
+
+    /** Text is drawn as lines, a picture with hills in it, a field as an empty box, a card as an outline. */
+    private fun draw(canvas: Canvas, block: Box, area: RectF) {
+        val round = 3 * density
+        fill.color = context.getColor(R.color.sketch_block)
+        when (block.kind) {
+            Sketch.CARD -> {
+                canvas.drawRoundRect(area, round * 2, round * 2, faint)
+                canvas.drawRoundRect(area, round * 2, round * 2, edge)
+            }
+            Sketch.FIELD -> canvas.drawRoundRect(area, round * 2, round * 2, edge)
+            Sketch.BUTTON -> {
+                fill.color = context.getColor(R.color.sketch_button)
+                val half = min(10 * density, min(area.width(), area.height()) / 2)
+                canvas.drawRoundRect(area, half, half, fill)
+            }
+            Sketch.PICTURE -> {
+                canvas.drawRoundRect(area, round, round, fill)
+                val hills = Path().apply {
+                    moveTo(area.left, area.bottom)
+                    lineTo(area.left + area.width() * 0.35f, area.top + area.height() * 0.45f)
+                    lineTo(area.left + area.width() * 0.55f, area.top + area.height() * 0.7f)
+                    lineTo(area.left + area.width() * 0.72f, area.top + area.height() * 0.55f)
+                    lineTo(area.right, area.bottom)
+                    close()
+                }
+                fill.color = context.getColor(R.color.sketch_button)
+                canvas.drawPath(hills, fill)
+                val sun = min(area.width(), area.height()) * 0.09f
+                canvas.drawCircle(area.left + area.width() * 0.75f, area.top + area.height() * 0.28f, sun, fill)
+            }
+            Sketch.PLAIN -> canvas.drawRoundRect(area, round, round, fill)
+            else -> {
+                fill.color = context.getColor(R.color.sketch_text)
+                // Four lines stands for four or more: as many as fit at the usual spacing.
+                val counted = block.kind / 3 + 1
+                val lines = if (counted < 4) counted else max(4, (area.height() / (height / 40f)).roundToInt())
+                val pitch = area.height() / lines
+                val bar = pitch * 0.55f
+                for (i in 0 until lines) {
+                    val share = if (i == lines - 1) (block.kind % 3 + 1) / 3f else 1f
+                    val top = area.top + pitch * i + (pitch - bar) / 2
+                    canvas.drawRoundRect(area.left, top, area.left + area.width() * share, top + bar, bar / 2, bar / 2, fill)
+                }
+            }
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -38,16 +87,12 @@ class SketchView(context: Context, sketch: String, spots: List<Pair<String, Stri
     }
 
     private fun place(box: Box) =
-        RectF(box.left * width / 64f, box.top * height / 64f, box.right * width / 64f, box.bottom * height / 64f)
+        RectF(box.left * width / 64f, box.top * height / 128f, box.right * width / 64f, box.bottom * height / 128f)
 
     override fun onDraw(canvas: Canvas) {
         val round = 4 * density
         canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), round * 4, round * 4, edge)
-        fill.color = context.getColor(R.color.sketch_block)
-        for (block in decoded.second) {
-            val area = place(block).apply { inset(density / 2, density / 2) }
-            canvas.drawRoundRect(area, round, round, fill)
-        }
+        for (block in decoded.second) draw(canvas, block, place(block).apply { inset(density / 2, density / 2) })
         fill.color = context.getColor(R.color.sketch_hit)
         for ((box, text) in spots) {
             val area = place(box)

@@ -75,8 +75,13 @@ class MonitorService : AccessibilityService() {
     private var approvalsFor: String? = null
     private var approvals: ListenerRegistration? = null
 
+    // A screensaver is not something anyone is looking at, or time spent in an app.
+    @Volatile private var dreaming = false
+
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_SCREEN_OFF) dreaming = intent.action == Intent.ACTION_DREAMING_STARTED
+            if (intent.action == Intent.ACTION_DREAMING_STOPPED) return
             worker.post {
                 record()
                 sessions.stop(System.currentTimeMillis())?.let(::recordSession)
@@ -122,7 +127,10 @@ class MonitorService : AccessibilityService() {
         worker = Handler(thread.looper)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) picture = Picture(this) { worker.post(it) }
         connected = true
-        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            addAction(Intent.ACTION_DREAMING_STARTED)
+            addAction(Intent.ACTION_DREAMING_STOPPED)
+        })
         Health.report(this)
         showStatus()
         worker.postDelayed(look, LOOK_EVERY_MS)
@@ -138,6 +146,7 @@ class MonitorService : AccessibilityService() {
     }
 
     private fun readScreen() {
+        if (dreaming) return
         val uid = Repo.uid ?: return
         followApprovals(uid)
         // The window in front decides, not the last event: keyboards and overlays send events too.
@@ -172,7 +181,10 @@ class MonitorService : AccessibilityService() {
         val started = SystemClock.elapsedRealtime()
         reader.read { blocks ->
             val seen = blocks.map { (text, box) -> Seen(text, listOf("android.webkit.WebView"), false, box?.let(::box)) }
-            report(app, label, seen, 0, SystemClock.elapsedRealtime() - started, seen.mapNotNull { it.box })
+            val words = seen.mapNotNull { node ->
+                node.box?.let { it.copy(kind = Sketch.text(node.text.length, it.right - it.left, it.bottom - it.top, textLine)) }
+            }
+            report(app, label, seen, 0, SystemClock.elapsedRealtime() - started, words)
         }
         if (!scheduled) {
             scheduled = true
@@ -184,6 +196,9 @@ class MonitorService : AccessibilityService() {
         PictureRead.wanted(app, tree.any { node -> node.path.any { "WebView" in it } })
 
     private fun box(rect: Rect) = Box(rect.left, rect.top, rect.right, rect.bottom)
+
+    /** How high a line of ordinary text is, in pixels. */
+    private val textLine get() = (20 * resources.displayMetrics.density).toInt()
 
     private val screen: Pair<Int, Int>
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -197,7 +212,7 @@ class MonitorService : AccessibilityService() {
     /** Checks a picture of the screen for explicit images, in the apps whose text would be read. */
     private fun lookAtScreen() {
         val reader = picture ?: return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || dreaming) return
         val uid = Repo.uid ?: return
         if (!getSystemService(PowerManager::class.java).isInteractive) return
         followApprovals(uid)
@@ -388,11 +403,11 @@ class MonitorService : AccessibilityService() {
         if (node.isPassword) return
         val path = above + node.className?.toString().orEmpty()
         val box = box(Rect().also(node::getBoundsInScreen))
-        // Only the things themselves are sketched, not what holds them.
         val (width, height) = screen
-        // A holder with text of its own is drawn only when small: a page's title would cover the page.
-        val small = (box.right - box.left).toLong() * (box.bottom - box.top) < width.toLong() * height / 4
-        if (node.childCount == 0 || (node.text != null && small)) boxes.add(box)
+        Sketch.what(
+            path.last(), node.isEditable, node.isClickable, node.childCount == 0, node.text?.length ?: 0,
+            !node.contentDescription.isNullOrEmpty(), box, width, height, textLine,
+        )?.let { boxes.add(box.copy(kind = it)) }
         node.text?.let { out.add(Seen(it.toString(), path, node.isEditable, box)) }
         // A label that only repeats the text would count every word twice.
         node.contentDescription?.toString()?.let { if (it != node.text?.toString()) out.add(Seen(it, path, node.isEditable, box)) }

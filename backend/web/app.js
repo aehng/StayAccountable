@@ -10,7 +10,7 @@ import {
 import { getMessaging, getToken, isSupported } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-messaging.js';
 import { installGuide } from './install.js';
 import { appTotals, breaks, week } from './timeline.js';
-import { sketchOf, spotOf } from './sketch.js';
+import { BUTTON, CARD, FIELD, PICTURE, PLAIN, sketchOf, spotOf } from './sketch.js';
 
 // The word for a stretch without monitoring. Kept in one place: it has been changed before.
 const MISSING = 'Missing';
@@ -349,15 +349,24 @@ function personScreen(data) {
 function sketchCard(event) {
   const sketch = sketchOf(event.sketch);
   if (!sketch) return null;
-  const place = (b) => `left:${b.x / 0.64}%;top:${b.y / 0.64}%;width:${b.w / 0.64}%;height:${b.h / 0.64}%`;
+  const place = (b) => `left:${b.x / 0.64}%;top:${b.y / 1.28}%;width:${b.w / 0.64}%;height:${b.h / 1.28}%`;
+  // Text is drawn as its lines. Four stands for four or more: as many as fit at the usual spacing.
+  const lines = (b) => {
+    const counted = Math.floor(b.kind / 3) + 1;
+    const n = counted < 4 ? counted : Math.max(4, Math.round(b.h / 3.2));
+    return Array.from({ length: n }, (_, i) => h('s', { style: `width:${i === n - 1 ? (b.kind % 3 + 1) * 33.4 : 100}%` }));
+  };
+  // Named apart from the page's own buttons and cards, whose styles would reshape them.
+  const shape = { [PICTURE]: 's-picture', [BUTTON]: 's-button', [FIELD]: 's-field', [CARD]: 's-card', [PLAIN]: 's-plain' };
+  const draw = (b) => h('i', { class: shape[b.kind] ?? 's-text', style: place(b) }, shape[b.kind] ? [] : lines(b));
   // A computer records no snippet, so the word itself marks the place.
   const spots = (event.items ?? [event]).map((i) => [spotOf(i.spot), i.snippet || i.word]).filter(([spot]) => spot);
   return card(
-    muted('The screen at the first find. Grey shapes are other things, with nothing in them.'),
+    muted('The screen at the first find. Lines are text, hills are pictures, pills are buttons. None of what they held is kept.'),
     h('div', { class: sketch.tall < 1 ? 'sketch wide' : 'sketch', style: `aspect-ratio:1/${sketch.tall}` },
-      sketch.blocks.map((b) => h('i', { style: place(b) })),
+      sketch.blocks.map(draw),
       // Narrow things, such as a button, are widened enough to read.
-      spots.map(([b, text]) => h('span', { style: `left:${Math.min(b.x, 40) / 0.64}%;top:${b.y / 0.64}%;width:${Math.max(b.w, 24) / 0.64}%;height:${b.h / 0.64}%` }, text ?? ''))),
+      spots.map(([b, text]) => h('span', { style: `left:${Math.min(b.x, 40) / 0.64}%;top:${b.y / 1.28}%;width:${Math.max(b.w, 24) / 0.64}%;height:${b.h / 1.28}%` }, text ?? ''))),
   );
 }
 

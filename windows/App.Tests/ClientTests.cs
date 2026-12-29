@@ -187,9 +187,10 @@ public class ClientTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
         var sketch = shown!.Sketch!;
-        Assert.InRange(sketch.Length, 1 + 4 * 3, 1 + 4 * StayAccountable.Engine.Sketch.Max);
+        Assert.StartsWith("~", sketch);
+        Assert.InRange(sketch.Length, 2 + 5 * 3, 2 + 5 * StayAccountable.Engine.Sketch.Max);
         // The first character is height over width: taller than wide reads higher than 16.
-        Assert.Equal(height > width, "ABCDEFGHIJKLMNOPQRSTUVWXYZ".IndexOf(sketch[0]) is >= 16 or -1);
+        Assert.Equal(height > width, "ABCDEFGHIJKLMNOPQRSTUVWXYZ".IndexOf(sketch[1]) is >= 16 or -1);
         Assert.NotNull(giraffe);
         Assert.NotNull(zebra);
         Assert.Null(elephant);
