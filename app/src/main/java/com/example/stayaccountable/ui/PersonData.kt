@@ -13,6 +13,9 @@ import com.stayaccountable.engine.Break
 import com.stayaccountable.engine.Moment
 import com.stayaccountable.engine.Timeline
 
+// A stretch of use is written at least every 10 minutes, so one crossing midnight starts within this.
+private const val HOUR = 3_600_000L
+
 /** Everything a partner can see about one person, kept live while a screen shows it. */
 class PersonData(val person: Person, private val changed: () -> Unit) {
     private var profileName = ""
@@ -62,7 +65,7 @@ class PersonData(val person: Person, private val changed: () -> Unit) {
         listeners += Repo.watchProfile(uid) { name, number -> profileName = name; phone = number; changed() }
         listeners += Repo.watchEvents(uid) { events = it; changed() }
         listeners += Repo.watchDevices(uid) { allDevices = it; changed() }
-        listeners += Repo.watchUsage(uid) { usage = it; changed() }
+        listeners += Repo.watchUsage(uid, midnight(System.currentTimeMillis()) - HOUR) { usage = it; changed() }
         listeners += Repo.watchWords(uid) { words = it; changed() }
         listeners += Repo.watchPictureLevel(uid) { pictureSensitivity = it; changed() }
         listeners += Repo.watchSuggestions(uid) { suggestions = it; changed() }

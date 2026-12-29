@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { breaks, week } from '../web/timeline.js';
+import { appTotals, breaks, week } from '../web/timeline.js';
 
 const H = 3600000;
 const status = (id, s, at, from) => ({ id, at, status: s, from });
@@ -50,4 +50,10 @@ test('removing a device ends its open spell and leaves the others', () => {
     { id: 'r', at: 3 * H, status: 'removed', device: 'old' },
   ]);
   assert.deepEqual(found.map((s) => [s.device, s.end]), [['old', 3 * H], ['phone', null]]);
+});
+
+test('app use is one total per app since the start, longest first', () => {
+  const use = (app, from, to) => ({ app, from, to });
+  assert.deepEqual(appTotals([use('Maps', 10, 50), use('Chrome', 90, 130), use('Messages', 130, 170), use('Chrome', 170, 200)], 100),
+    [['Chrome', 60], ['Messages', 40]]);
 });

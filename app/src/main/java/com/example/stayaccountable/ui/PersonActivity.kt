@@ -11,8 +11,10 @@ import com.example.stayaccountable.data.ALERT_DEFAULTS
 import com.example.stayaccountable.data.Event
 import com.example.stayaccountable.data.Person
 import com.example.stayaccountable.data.Repo
+import com.stayaccountable.engine.AppSession
 import com.stayaccountable.engine.Break
 import com.stayaccountable.engine.Timeline
+import com.stayaccountable.engine.appTotals
 import java.util.TimeZone
 
 /** What a partner sees about one person: their week, and the pages that open from it. */
@@ -286,13 +288,10 @@ class PersonActivity : PartnerScreen() {
     private fun LinearLayout.apps() {
         backToPerson()
         title("App use")
-        if (data.usage.isEmpty()) muted("Nothing recorded yet.")
-        var day = ""
-        for (use in data.usage) {
-            val name = dayName(use.from)
-            if (name != day) heading(name, 14).also { day = name }
-            row(use.app, "${duration(use.to - use.from)}, ${clock(use.from)}")
-        }
+        val totals = appTotals(data.usage.map { AppSession(it.app, it.from, it.to) }, midnight(System.currentTimeMillis()))
+        if (totals.isEmpty()) muted("Nothing recorded today.")
+        else heading("Today", 14)
+        for ((app, time) in totals) row(app, duration(time))
         muted("Recorded whenever monitoring is on. App names only, not websites. Uses under 5 seconds are left out.", top = 16, size = 13f)
     }
 

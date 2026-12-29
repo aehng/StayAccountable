@@ -9,7 +9,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { getMessaging, getToken, isSupported } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-messaging.js';
 import { installGuide } from './install.js';
-import { breaks, week } from './timeline.js';
+import { appTotals, breaks, week } from './timeline.js';
 import { sketchOf, spotOf } from './sketch.js';
 
 // The word for a stretch without monitoring. Kept in one place: it has been changed before.
@@ -138,7 +138,8 @@ function watchPerson(uid, email) {
   listen(doc(db, 'users', uid), (s) => { data.name = s.data()?.name ?? ''; data.phone = s.data()?.phone ?? ''; });
   listen(query(at('events'), orderBy('at', 'desc'), limit(200)), (s) => { data.events = docs(s); });
   listen(at('devices'), (s) => { data.allDevices = docs(s).map((d) => ({ ...d, lastSeen: d.lastSeen?.toMillis() ?? 0, removedAt: d.removedAt?.toMillis() })); data.devices = data.allDevices.filter((d) => !d.removedAt); });
-  listen(query(at('usage'), orderBy('from', 'desc'), limit(60)), (s) => { data.usage = docs(s); });
+  // From an hour before midnight: a stretch crossing it is at most 10 minutes long.
+  listen(query(at('usage'), where('from', '>=', midnight(Date.now()) - 3600000)), (s) => { data.usage = docs(s); });
   listen(at('words'), (s) => { data.words = new Map(docs(s).map((d) => [d.id, d.severity])); });
   listen(at('suggestions'), (s) => { data.suggestions = docs(s); });
   listen(doc(db, 'users', uid, 'settings', 'pictures'), (s) => { data.pictureLevel = PICTURE_LEVELS.some(([key]) => key === s.data()?.level) ? s.data().level : 'high'; });
@@ -424,17 +425,11 @@ function requestsScreen(data) {
 }
 
 function appsScreen(data) {
-  let day = '';
+  const totals = appTotals(data.usage, midnight(Date.now()));
   return [
     h('h1', {}, 'App use'),
-    !data.usage.length && muted('Nothing recorded yet.'),
-    data.usage.flatMap((use) => {
-      const name = dayName(use.from);
-      const line = row(use.app, `${duration(use.to - use.from)}, ${clock(use.from)}`);
-      if (name === day) return [line];
-      day = name;
-      return [h('h2', {}, name), line];
-    }),
+    totals.length ? h('h2', {}, 'Today') : muted('Nothing recorded today.'),
+    totals.map(([app, time]) => row(app, duration(time))),
     muted('Recorded whenever monitoring is on. App names only, not websites. Uses under 5 seconds are left out.'),
   ];
 }
