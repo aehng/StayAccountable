@@ -28,4 +28,5 @@ test('a picture flag is not called a word', () => {
   assert.equal(picture.title, 'sam: revealing or explicit picture flagged');
   assert.match(picture.body, /in Chrome on Phone/);
   assert.equal(detectionAlert({ severity: 9, app: 'Chrome' }, 'sam').title, 'sam: flagged word recorded');
+  assert.equal(detectionAlert({ severity: 9, app: 'Chrome', picture: true }, 'sam').title, 'sam: flagged words and a picture recorded');
 });

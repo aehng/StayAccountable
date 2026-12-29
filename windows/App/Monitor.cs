@@ -65,6 +65,9 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private static readonly TimeSpan CheckInEvery = TimeSpan.FromMinutes(5);
     private readonly Outbox outbox = new(store.OutboxFile);
     private readonly RepeatFilter repeats = new();
+    private static readonly TimeSpan EntryOpen = TimeSpan.FromSeconds(20);
+    // What has been found in the program in front, waiting a short while for the rest of it.
+    private (string App, ScreenEntry Entry, DateTime Since)? open;
     private DateTime lastCheckIn;
     private Matcher matcher = new(words);
 
@@ -80,6 +83,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
             try
             {
                 Scan();
+                if (open is { } due && DateTime.UtcNow - due.Since >= EntryOpen) Record();
                 if (DateTime.UtcNow - lastCheckIn > CheckInEvery)
                 {
                     await CheckIn(State);
@@ -100,11 +104,27 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         GetWindowThreadProcessId(window, out var process);
         if (process == Environment.ProcessId) return;
         var app = AppName(process);
-        foreach (var word in matcher.Match(ScreenReader.Read(window)))
+        var found = matcher.Count(ScreenReader.Read(window));
+        // Every word is noted, so that the same ones do not start another entry for a minute.
+        var fresh = found.Keys.Count(w => repeats.Allow(w.Text, app)) > 0;
+        if (open is { } previous && previous.App != app) Record();
+        if (open == null && fresh) open = (app, new ScreenEntry(), DateTime.UtcNow);
+        if (open is not { } current || current.App != app) return;
+        foreach (var (word, times) in found)
         {
-            if (!repeats.Allow(word.Text, app)) continue;
-            outbox.Add(Event.Detection(store.DeviceId, word.Text, word.Severity, app));
+            if (current.Entry.Has(word.Text)) current.Entry.Seen(word.Text, times);
+            else current.Entry.Add(word.Text, word.Severity, times);
         }
+    }
+
+    /// <summary>Writes the open entry, if there is one.</summary>
+    private void Record()
+    {
+        if (open is not { } done) return;
+        open = null;
+        var items = done.Entry.Items;
+        outbox.Add(Event.Detection(store.DeviceId, done.Entry.Lead, done.Entry.Severity, done.App,
+            items.Count > 1 || items[0].Count > 1 ? items : null));
     }
 
     private static string AppName(uint process)
@@ -132,6 +152,8 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     /// <summary>Records a change of state and sends it straight away if possible.</summary>
     public async Task Report(string status)
     {
+        // Anything still open is written first: stopping or signing out must not lose it.
+        Record();
         outbox.Add(Event.StatusChange(store.DeviceId, status));
         // The device document first: alerts use its name.
         await CheckIn(status == "monitoring" ? "ok" : status);

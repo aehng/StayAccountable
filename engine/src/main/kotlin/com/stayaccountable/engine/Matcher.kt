@@ -9,20 +9,25 @@ class Matcher(words: List<Word>) {
         words.associateBy { entry -> tokens(entry.word).flatMap(::plain) }.filterKeys { it.isNotEmpty() }
     private val longest = entries.keys.maxOfOrNull { it.size } ?: 0
 
-    fun match(text: String): List<Word> {
+    fun match(text: String): List<Word> = count(text).keys.sortedByDescending { it.severity }
+
+    /** How many times each entry appears. */
+    fun count(text: String): Map<Word, Int> {
         val tokens = tokens(text)
-        val found = LinkedHashSet<Word>()
-        scan(tokens.flatMap(::plain), found)
-        scan(tokens.mapNotNull(::lookAlike), found)
-        return found.sortedByDescending { it.severity }
+        val found = scan(tokens.flatMap(::plain))
+        // The two readings see most words twice, so the larger count stands rather than the sum.
+        for ((word, times) in scan(tokens.mapNotNull(::lookAlike))) found[word] = maxOf(times, found[word] ?: 0)
+        return found
     }
 
-    private fun scan(stream: List<String>, found: MutableSet<Word>) {
+    private fun scan(stream: List<String>): LinkedHashMap<Word, Int> {
+        val found = LinkedHashMap<Word, Int>()
         for (start in stream.indices) {
             for (end in start + 1..minOf(start + longest, stream.size)) {
-                entries[stream.subList(start, end)]?.let(found::add)
+                entries[stream.subList(start, end)]?.let { found[it] = (found[it] ?: 0) + 1 }
             }
         }
+        return found
     }
 
     private fun tokens(text: String): List<String> {

@@ -175,8 +175,15 @@ class PersonActivity : PartnerScreen() {
             },
             "marked fine".takeIf { event.fine },
         ).joinToString(", ")
-        val what = if (event.context == "picture") "picture" else "word"
+        val what = what(event)
         rows[event.id] = row("${tag.label} $what in ${event.app}", context, tag) { flagId = event.id; open(FLAG) }
+    }
+
+    private fun what(event: Event) = when {
+        event.context == "picture" -> "picture"
+        event.picture -> "words and picture"
+        event.items.size > 1 -> "words"
+        else -> "word"
     }
 
     private fun LinearLayout.gapRow(gap: Break) {
@@ -202,7 +209,7 @@ class PersonActivity : PartnerScreen() {
         val event = data.record.firstOrNull { it.id == flagId } ?: return run { muted("This entry is no longer in the record.") }
         val tag = Tag.of(event.severity)
         if (event.context == "picture") return pictureFlag(event, tag)
-        title("${tag.label} word in ${event.app}")
+        title("${tag.label} ${what(event)} in ${event.app}")
         muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. A word on screen does not show intent.")
         val guess = card()
         guess.text(
@@ -221,11 +228,18 @@ class PersonActivity : PartnerScreen() {
         )
         if (showWord) {
             val shownWord = card()
-            shownWord.text(event.word, 18f, bold = true, top = 0)
-            if (event.snippet.isNotEmpty()) shownWord.text(event.snippet)
+            if (event.items.isEmpty()) {
+                shownWord.text(event.word, 18f, bold = true, top = 0)
+                if (event.snippet.isNotEmpty()) shownWord.text(event.snippet)
+            }
+            for ((index, item) in event.items.withIndex()) {
+                val times = if (item.count > 1 && item.word != "picture") " ×${item.count}" else ""
+                shownWord.text("${item.word}$times · ${Tag.of(item.severity).label}", 18f, bold = true, top = if (index == 0) 0 else 12)
+                if (item.snippet.isNotEmpty()) shownWord.text(item.snippet)
+            }
             if (event.where.isNotEmpty()) shownWord.muted("On screen: ${event.where}")
         } else {
-            button("Tap to show the word", Kind.OUTLINED) { showWord = true; render() }
+            button(if (event.items.size > 1) "Tap to show what was found" else "Tap to show the word", Kind.OUTLINED) { showWord = true; render() }
         }
         if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
         else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }

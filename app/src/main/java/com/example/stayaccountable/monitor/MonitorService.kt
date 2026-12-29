@@ -32,6 +32,7 @@ import com.stayaccountable.engine.ImageCheck
 import com.stayaccountable.engine.Matcher
 import com.stayaccountable.engine.PictureRead
 import com.stayaccountable.engine.RepeatFilter
+import com.stayaccountable.engine.ScreenEntry
 import com.stayaccountable.engine.SensitiveApps
 import com.stayaccountable.engine.Sensitivity
 import com.stayaccountable.engine.Sites
@@ -71,6 +72,7 @@ class MonitorService : AccessibilityService() {
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             worker.post {
+                record()
                 sessions.stop(System.currentTimeMillis())?.let(::recordSession)
                 // The model holds a couple of hundred megabytes, so it is not kept while nobody is looking.
                 judge.close()
@@ -78,6 +80,14 @@ class MonitorService : AccessibilityService() {
             }
         }
     }
+
+    /** What has been found on the screen in front, waiting a short while for the rest of it. */
+    private class Open(val app: String, val site: String?, val label: String, val request: String?) {
+        val entry = ScreenEntry()
+    }
+
+    private var open: Open? = null
+    private val close = Runnable { record() }
 
     // On a timer rather than on events: a playing video sends none.
     private val look = object : Runnable {
@@ -175,31 +185,60 @@ class MonitorService : AccessibilityService() {
         reader.look { screen ->
             val score = imageJudge.score(screen) ?: return@look
             val severity = ImageCheck.severity(score, pictureSensitivity) ?: return@look
-            // Kept apart by severity, so a faint match does not hide a sure one that follows it.
-            if (!pictureRepeats.allow("picture$severity", app)) return@look
-            // Only that there was one, and where. The picture itself is gone when this returns.
-            val detail = mapOf("context" to "picture", "score" to score.toDouble())
-            Repo.recordDetection(this, "picture", severity, appLabel(app), detail, skips.holding(app, pages.site(app)))
-                ?.addOnFailureListener { Log.w(TAG, "Could not record a picture flag", it) }
+            val site = pages.site(app)
+            val current = open?.takeIf { it.app == app && it.site == site }
+            // Alone, a picture starts an entry only now and then. Kept apart by severity, so a faint match
+            // does not hide a sure one that follows it. Only that there was one is kept, never the picture.
+            if (current == null && !pictureRepeats.allow("picture$severity", app)) return@look
+            (current ?: start(app, site, appLabel(app))).entry.picture(severity, score.toDouble())
         }
+    }
+
+    private fun start(app: String, site: String?, label: String): Open {
+        record()
+        worker.postDelayed(close, ENTRY_OPEN_MS)
+        return Open(app, site, label, skips.holding(app, site)).also { open = it }
+    }
+
+    /** Writes the screen's one entry. Recorded for the partner only: a prompt would tell the person what was caught. */
+    private fun record() {
+        worker.removeCallbacks(close)
+        val done = open ?: return
+        open = null
+        val fields = done.entry.fields()
+        val word = fields.getValue("word") as String
+        val detail = fields - "word" - "severity"
+        Repo.recordDetection(this, word, done.entry.severity, done.label, detail, done.request)
+            ?.addOnFailureListener { Log.w(TAG, "Could not record a flag", it) }
     }
 
     private fun report(app: String, label: String, seen: List<Seen>, nodes: Int, millis: Long) {
         val screen = seen.joinToString("") { it.text + "\n" }
-        val found = matcher.match(screen)
-        // Recorded for the partner only. Nothing is shown here: a prompt would tell the person what was caught.
-        val judged = ArrayList<String>()
-        for (word in found) {
-            if (!repeats.allow(word.word, app)) continue
-            val detail = describe(word.word, seen)
-            judged += "${word.word}:${detail["context"]}:${detail["score"]}"
-            // Explicit context makes it high and harmless context lowers it; the list's level is kept alongside.
-            val severity = Severity.inContext(word.severity, detail["context"] as? String)
-            val levels = if (severity == word.severity) detail else detail + ("listed" to word.severity)
-            Repo.recordDetection(this, word.word, severity, label, levels, skips.holding(app, pages.site(app)))
-                ?.addOnFailureListener { Log.w(TAG, "Could not record a detection", it) }
+        val found = matcher.count(screen)
+        val site = pages.site(app)
+        var current = open?.takeIf { it.app == app && it.site == site }
+        // Every word is noted, so that the same ones do not start another entry for a minute.
+        val fresh = found.keys.count { repeats.allow(it.word, app) } > 0
+        if (current == null && fresh) {
+            current = start(app, site, label)
+            // So that a picture on the same screen lands in the same entry.
+            worker.postDelayed({ lookAtScreen() }, FIRST_LOOK_MS)
         }
-        Tuning.record(this, label, screen, found.map { it.word } + judged, nodes, millis)
+        val judged = ArrayList<String>()
+        if (current != null) {
+            for ((word, times) in found) {
+                if (current.entry.has(word.word)) {
+                    current.entry.seen(word.word, times)
+                    continue
+                }
+                val detail = describe(word.word, seen)
+                judged += "${word.word}:${detail["context"]}:${detail["score"]}"
+                // Explicit context makes it high and harmless context lowers it.
+                val severity = Severity.inContext(word.severity, detail["context"] as? String)
+                current.entry.add(word.word, severity, word.severity, times, detail)
+            }
+        }
+        Tuning.record(this, label, screen, found.keys.map { it.word } + judged, nodes, millis)
     }
 
     private fun followApprovals(uid: String) {
@@ -281,7 +320,8 @@ class MonitorService : AccessibilityService() {
         if (node.isPassword) return
         val path = above + node.className?.toString().orEmpty()
         node.text?.let { out.add(Seen(it.toString(), path, node.isEditable)) }
-        node.contentDescription?.let { out.add(Seen(it.toString(), path, node.isEditable)) }
+        // A label that only repeats the text would count every word twice.
+        node.contentDescription?.toString()?.let { if (it != node.text?.toString()) out.add(Seen(it, path, node.isEditable)) }
         for (i in 0 until node.childCount) node.getChild(i)?.let { collect(it, path, out, budget) }
     }
 
@@ -321,6 +361,7 @@ class MonitorService : AccessibilityService() {
         Handler(Looper.getMainLooper()).postDelayed({ Health.report(context) }, RECHECK_DELAY_MS)
         worker.removeCallbacks(look)
         worker.post {
+            record()
             judge.close()
             imageJudge.close()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) picture?.close()
@@ -342,6 +383,8 @@ class MonitorService : AccessibilityService() {
         private const val MAX_NODES = 3000
         private const val PICTURE_EVERY_MS = 4000L
         private const val LOOK_EVERY_MS = 30_000L
+        private const val ENTRY_OPEN_MS = 20_000L
+        private const val FIRST_LOOK_MS = 1500L
         private const val RECHECK_DELAY_MS = 4000L
         private const val NOTIFICATION_STATUS = 2
     }

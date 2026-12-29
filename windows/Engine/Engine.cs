@@ -57,17 +57,22 @@ public class Matcher
         }
     }
 
-    public List<Word> Match(string text)
+    public List<Word> Match(string text) => Count(text).Keys.OrderByDescending(w => w.Severity).ToList();
+
+    /** How many times each entry appears. */
+    public Dictionary<Word, int> Count(string text)
     {
         var tokens = Tokens(text);
-        var found = new HashSet<Word>();
-        Scan(tokens.SelectMany(Plain).ToList(), found);
-        Scan(tokens.Select(LookAlike).OfType<string>().ToList(), found);
-        return found.OrderByDescending(w => w.Severity).ToList();
+        var found = Scan(tokens.SelectMany(Plain).ToList());
+        // The two readings see most words twice, so the larger count stands rather than the sum.
+        foreach (var (word, times) in Scan(tokens.Select(LookAlike).OfType<string>().ToList()))
+            found[word] = Math.Max(times, found.GetValueOrDefault(word));
+        return found;
     }
 
-    private void Scan(List<string> stream, HashSet<Word> found)
+    private Dictionary<Word, int> Scan(List<string> stream)
     {
+        var found = new Dictionary<Word, int>();
         for (var start = 0; start < stream.Count; start++)
         {
             var key = new StringBuilder();
@@ -75,9 +80,10 @@ public class Matcher
             {
                 if (end > start) key.Append(' ');
                 key.Append(stream[end]);
-                if (entries.TryGetValue(key.ToString(), out var word)) found.Add(word);
+                if (entries.TryGetValue(key.ToString(), out var word)) found[word] = found.GetValueOrDefault(word) + 1;
             }
         }
+        return found;
     }
 
     private static List<string> Tokens(string text)
@@ -111,5 +117,40 @@ public class RepeatFilter(long windowMs = 60_000, Func<long>? clock = null)
         if (last.TryGetValue((word, app), out var previous) && time - previous >= 0 && time - previous < windowMs) return false;
         last[(word, app)] = time;
         return true;
+    }
+}
+
+public record Item(string Word, int Severity, int Count);
+
+/// <summary>
+/// Everything found on one screen, recorded as one entry. It scores the strongest item, plus half the
+/// second and a quarter of the third, up to 10. A repeat adds nothing.
+/// </summary>
+public class ScreenEntry
+{
+    private readonly Dictionary<string, Item> found = new();
+
+    public bool Has(string word) => found.ContainsKey(word);
+
+    public void Add(string word, int severity, int count) => found[word] = new Item(word, severity, count);
+
+    /** Read again: the count is the most seen at once. */
+    public void Seen(string word, int count)
+    {
+        if (found.TryGetValue(word, out var item)) found[word] = item with { Count = Math.Max(item.Count, count) };
+    }
+
+    public List<Item> Items => found.Values.OrderByDescending(i => i.Severity).ToList();
+
+    public string Lead => Items[0].Word;
+
+    public int Severity
+    {
+        get
+        {
+            var ranked = Items;
+            var quarters = ranked.Take(3).Select((item, place) => item.Severity * (4 >> place)).Sum();
+            return Math.Min(quarters / 4, 10);
+        }
     }
 }

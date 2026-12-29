@@ -48,4 +48,38 @@ public class WordWeightTests
         var result = WordList.Apply(words, new Dictionary<string, int> { ["Kiss"] = 0, ["sex"] = 9, ["casino"] = 5, [" "] = 5 });
         Assert.Equal(new[] { new Word("sex", 9), new Word("casino", 5) }, result);
     }
+
+    [Fact]
+    public void AScreenScoresItsStrongestWordPlusHalfTheSecondAndAQuarterOfTheThird()
+    {
+        var entry = new ScreenEntry();
+        entry.Add("bikini", 2, 1);
+        entry.Add("lingerie", 6, 3);
+        entry.Add("model", 5, 1);
+        Assert.Equal(9, entry.Severity);
+        Assert.Equal("lingerie", entry.Lead);
+        Assert.Equal(new[] { "lingerie", "model", "bikini" }, entry.Items.Select(i => i.Word));
+    }
+
+    [Fact]
+    public void RepeatsAddNothingAndTheScoreStopsAtTen()
+    {
+        var entry = new ScreenEntry();
+        entry.Add("sex", 3, 40);
+        entry.Seen("sex", 2);
+        Assert.Equal(3, entry.Severity);
+        Assert.Equal(40, entry.Items.Single().Count);
+        entry.Add("a", 9, 1);
+        entry.Add("b", 8, 1);
+        Assert.Equal(10, entry.Severity);
+    }
+
+    [Fact]
+    public void CountingFindsEveryTimeAWordIsThere()
+    {
+        var matcher = new Matcher(new[] { new Word("lingerie", 6), new Word("bikini", 2) });
+        var found = matcher.Count("Lingerie, lingerie and l1ngerie. Bikini.").ToDictionary(p => p.Key.Text, p => p.Value);
+        Assert.Equal(3, found["lingerie"]);
+        Assert.Equal(1, found["bikini"]);
+    }
 }

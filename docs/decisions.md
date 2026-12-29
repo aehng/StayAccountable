@@ -53,3 +53,7 @@ The program opens our own page, `desktop.html`, which signs in with Google and p
 ## Several devices on one account
 
 Each device has its own Missing spells and its own alert cooldown: activity on one never ends another's spell or swallows its alert. Alerts and the partner's screens name the device once there is more than one.
+
+## One entry per screen (2026-12-28)
+
+What is found on a screen is recorded as one entry: the strongest item, plus half the second and a quarter of the third, up to 10. Repeats add nothing, items judged harmless add nothing unless they are the strongest, and words and pictures are scored together. The entry stays open 20 seconds from the first find, so alerts are that much later.

@@ -50,6 +50,8 @@ const row = (title, sub, { tag, onclick, key } = {}) => h(
 const choices = (labels, selected, pick) => h('div', { class: 'choices' },
   labels.map((label, i) => h('button', { type: 'button', 'aria-pressed': String(i === selected), onclick: () => pick(i) }, label)));
 const input = (props) => h('input', props);
+const what = (e) => (e.context === 'picture' ? 'picture' : e.picture ? 'words and picture' : e.items?.length > 1 ? 'words' : 'word');
+const times = (i) => (i.count > 1 && i.word !== 'picture' ? ` ×${i.count}` : '');
 const severityTag = (severity) => (severity >= 8 ? ['high', 'High'] : severity >= 5 ? ['medium', 'Medium'] : ['low', 'Low']);
 const level = (severity) => (severity <= 0 ? 0 : severity < 5 ? 1 : severity < 8 ? 2 : 3);
 
@@ -278,7 +280,7 @@ function timeline(data) {
     ...flags.map((e) => [e.at, () => {
       const context = { likely: 'context looks explicit', harmless: 'looks harmless', unclear: 'context is unclear' }[e.context];
       const tag = severityTag(e.severity);
-      return row(`${tag[1]} ${e.context === 'picture' ? 'picture' : 'word'} in ${e.app}`, [clock(e.at), deviceName(data, e.deviceId), context, e.fineAt && 'marked fine'].filter(Boolean).join(', '),
+      return row(`${tag[1]} ${what(e)} in ${e.app}`, [clock(e.at), deviceName(data, e.deviceId), context, e.fineAt && 'marked fine'].filter(Boolean).join(', '),
         { tag, key: e.id, onclick: () => { location.hash = `#/person/${data.uid}/flag/${e.id}`; } });
     }]),
     ...gaps.map((gap) => [gap.start, () => {
@@ -359,15 +361,17 @@ function flagScreen(data, id) {
   const moved = event.listed != null && event.listed !== event.severity;
   const shown = state.revealed === id;
   return [
-    h('h1', {}, `${tag[1]} word in ${event.app}`),
+    h('h1', {}, `${tag[1]} ${what(event)} in ${event.app}`),
     muted(`${dayName(event.at)} at ${clock(event.at)}${onDevice(data, event.deviceId)}. A word on screen does not show intent.`),
     card(
       h('b', {}, { likely: 'Context looks explicit', harmless: 'Context may be harmless', unclear: 'Context is unclear' }[event.context] ?? 'Context was not judged'),
       muted(moved ? `Counted as ${tag[1]}, not ${severityTag(event.listed)[1]}. It still shows here.`
         : 'The phone’s own guess. It never hides a match, but it can count it higher or lower.'),
     ),
-    shown ? card(h('b', { style: 'font-size:18px' }, event.word), h('span', {}, event.snippet ?? ''), event.where && muted(`On screen: ${event.where}`))
-      : button('Tap to show the word', () => { state.revealed = id; render(); }, 'outlined'),
+    shown ? card(...(event.items
+      ? event.items.flatMap((i) => [h('b', { style: 'font-size:18px' }, `${i.word}${times(i)} · ${severityTag(i.severity)[1]}`), i.snippet && h('span', {}, i.snippet)])
+      : [h('b', { style: 'font-size:18px' }, event.word), h('span', {}, event.snippet ?? '')]), event.where && muted(`On screen: ${event.where}`))
+      : button(event.items?.length > 1 ? 'Tap to show what was found' : 'Tap to show the word', () => { state.revealed = id; render(); }, 'outlined'),
     fine,
     muted('At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. No picture is taken.'),
   ];
