@@ -211,3 +211,12 @@ public class ScreenEntry
         }
     }
 }
+
+/** Flagged screens in the same app, less than five minutes apart, are one visit. As the phone's Visit. */
+public record Visit(string Id, long Last)
+{
+    public const long GapMs = 5 * 60 * 1000;
+
+    public static Visit Next(Visit? previous, long at, Func<string> id) =>
+        previous != null && at - previous.Last >= 0 && at - previous.Last < GapMs ? previous with { Last = at } : new Visit(id(), at);
+}

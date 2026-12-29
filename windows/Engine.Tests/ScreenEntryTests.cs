@@ -59,3 +59,17 @@ public class ScreenEntryDetailTests
         Assert.Equal(7, Severity.InContext(7, null));
     }
 }
+
+public class VisitTests
+{
+    [Fact]
+    public void ScreensLessThanFiveMinutesApartAreOneVisit()
+    {
+        var made = 0;
+        Visit Next(Visit? previous, long at) => Visit.Next(previous, at, () => $"v{++made}");
+        var first = Next(null, 1_000_000);
+        Assert.Equal("v1", Next(first, 1_000_000 + Visit.GapMs - 1).Id);
+        Assert.Equal("v2", Next(first, 1_000_000 + Visit.GapMs).Id);
+        Assert.Equal("v3", Next(first, 999_999).Id);
+    }
+}

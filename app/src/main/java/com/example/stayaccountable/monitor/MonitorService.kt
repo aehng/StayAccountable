@@ -44,6 +44,8 @@ import com.stayaccountable.engine.Sites
 import com.stayaccountable.engine.SkipList
 import com.stayaccountable.engine.SkipRequest
 import com.stayaccountable.engine.Trail
+import com.stayaccountable.engine.Visit
+import java.util.UUID
 import com.stayaccountable.engine.WebApp
 import com.stayaccountable.engine.Severity
 import com.stayaccountable.engine.Word
@@ -96,6 +98,7 @@ class MonitorService : AccessibilityService() {
     private class Open(val app: String, val site: String?, val label: String, val request: String?) {
         val entry = ScreenEntry()
         val at = System.currentTimeMillis()
+        lateinit var visit: String
         // Uses of a word already put to the model, so each is judged once.
         val judged = HashSet<String>()
         // Words are placed on the sketch only from the first read; later ones may have scrolled.
@@ -245,7 +248,27 @@ class MonitorService : AccessibilityService() {
     private fun start(app: String, site: String?, label: String): Open {
         record()
         worker.postDelayed(close, ENTRY_OPEN_MS)
-        return Open(app, site, label, skips.holding(app, site)).also { open = it }
+        return Open(app, site, label, skips.holding(app, site)).also {
+            it.visit = visitId(app, site, it.at)
+            open = it
+        }
+    }
+
+    /**
+     * A random ID shared by screens of one visit, sent in place of the website's name. Which site it
+     * stands for is kept only on the phone.
+     */
+    private fun visitId(app: String, site: String?, at: Long): String {
+        val prefs = getSharedPreferences("visits", MODE_PRIVATE)
+        val key = "$app ${site.orEmpty()}"
+        val saved = prefs.getString(key, null)?.split(' ')?.let { Visit(it[0], it[1].toLong()) }
+        val visit = Visit.next(saved, at) { UUID.randomUUID().toString() }
+        prefs.edit().apply {
+            // Ended visits are dropped, so no list of sites builds up.
+            for ((other, value) in prefs.all) if (at - (value as String).substringAfter(' ').toLong() >= Visit.GAP_MS) remove(other)
+            putString(key, "${visit.id} ${visit.last}")
+        }.apply()
+        return visit.id
     }
 
     /** Writes the screen's one entry. Recorded for the partner only: a prompt would tell the person what was caught. */
@@ -253,7 +276,7 @@ class MonitorService : AccessibilityService() {
         worker.removeCallbacks(close)
         val done = open ?: return
         open = null
-        val fields = done.entry.fields()
+        val fields = done.entry.fields() + ("visit" to done.visit)
         val word = fields.getValue("word") as String
         val detail = fields - "word" - "severity"
         Repo.recordDetection(this, word, done.entry.severity, done.label, detail, done.request, done.at)
@@ -264,7 +287,7 @@ class MonitorService : AccessibilityService() {
     /** An entry waits up to 30 seconds, so it is also kept on disk in case the app is killed first. */
     private fun keep(open: Open) {
         val uid = Repo.uid ?: return
-        PendingEntry.save(this, uid, open.label, open.entry.severity, open.entry.fields(), open.request, open.at)
+        PendingEntry.save(this, uid, open.label, open.entry.severity, open.entry.fields() + ("visit" to open.visit), open.request, open.at)
     }
 
     private fun report(app: String, label: String, seen: List<Seen>, nodes: Int, millis: Long, boxes: List<Box>) {

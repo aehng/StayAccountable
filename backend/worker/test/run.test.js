@@ -61,26 +61,105 @@ test('a flagged word is pushed to the partner without the word, and never to the
   assert.ok(!bodies[0].includes('zebra'));
 });
 
-test('a burst of flagged words is one push, and a later one is another', async () => {
+test('a visit is one alert, then one follow-up when it ends', async () => {
   await pair('ki');
   await device('ki', Date.now());
   const start = Date.now() - 30e3;
-  for (let i = 0; i < 4; i++) await event('ki', `e${i}`, { kind: 'detection', severity: 8, app: 'Chrome' }, start + i);
-  await sweep();
+  for (let i = 0; i < 4; i++) await event('ki', `e${i}`, { kind: 'detection', severity: 9, app: 'Chrome', visit: 'v1', at: start + i }, start + i);
+  await sweep(Date.now() + 60e3);
+  assert.deepEqual(sent, ['ki-token: ki: flagged word recorded']);
+  await sweep(start + 4 * 60e3);
   assert.equal(sent.length, 1);
-  await event('ki', 'e9', { kind: 'detection', severity: 8, app: 'Chrome' });
-  await sweep(Date.now() + 6 * 60e3);
-  assert.equal(sent.length, 2);
+  await sweep(start + 7 * 60e3);
+  await sweep(start + 8 * 60e3);
+  assert.deepEqual(sent.slice(1), ['ki-token: ki: 3 more since then']);
+  assert.match(bodies[1], /Chrome.*highest 9/);
+  assert.equal((await db.list('visits')).length, 0);
+  assert.equal((await db.list('digests')).length, 0);
 });
+
+test('a higher score in the same visit alerts again, and what was told is noted on each flag', async () => {
+  await pair('lo');
+  await device('lo', Date.now());
+  const start = Date.now() - 30e3;
+  for (const [i, severity] of [8, 9, 9, 10].entries()) {
+    await event('lo', `e${i}`, { kind: 'detection', severity, app: 'Chrome', visit: 'v1' }, start + i);
+  }
+  await sweep();
+  assert.equal(sent.length, 2);
+  const told = [];
+  for (let i = 0; i < 4; i++) told.push((await db.get(`users/lo/events/e${i}`)).alerts['lo-pat']);
+  assert.deepEqual(told.map((t) => [t.what, t.why]), [['day', undefined], ['now', 'single'], ['more', undefined], ['now', 'higher']]);
+  assert.equal((await db.get('digests/lo_lo-pat')).flags, 1);
+});
+
+test('the same screen is not counted twice when a run is repeated', async () => {
+  await pair('me');
+  await device('me', Date.now());
+  await event('me', 'e1', { kind: 'detection', severity: 5, app: 'Chrome', visit: 'v1' }, Date.now() - 20e3);
+  await sweep();
+  await db.commit([db.remove('system/alerts')]);
+  await sweep();
+  assert.equal((await db.get('digests/me_me-pat')).flags, 1);
+});
+
+test('without a visit id, five minutes between flags starts another visit', async () => {
+  await pair('ne');
+  await device('ne', Date.now());
+  const now = Date.now();
+  await event('ne', 'a', { kind: 'detection', severity: 9, app: 'Chrome', at: now - 20 * 60e3 }, now - 40e3);
+  await event('ne', 'b', { kind: 'detection', severity: 9, app: 'Chrome', at: now - 16 * 60e3 }, now - 30e3);
+  await event('ne', 'c', { kind: 'detection', severity: 9, app: 'Chrome', at: now - 11 * 60e3 }, now - 20e3);
+  await sweep(now);
+  assert.deepEqual(sent, ['ne-token: ne: flagged word recorded', 'ne-token: ne: 1 more since then', 'ne-token: ne: flagged word recorded']);
+});
+
+test('each partner has their own preset', async () => {
+  await pair('oz');
+  await db.set('users/oz/partners/oz-strict', { preset: 'strict' });
+  await db.set('users/oz/partners/oz-off', { preset: 'off' });
+  await db.set('users/oz-strict/pushTokens/p1', { token: 'strict' });
+  await db.set('users/oz-off/pushTokens/p1', { token: 'off' });
+  await device('oz', Date.now());
+  await event('oz', 'e1', { kind: 'detection', severity: 5, app: 'Chrome', visit: 'v1' }, Date.now() - 20e3);
+  await sweep();
+  assert.deepEqual(sent, ['strict: oz: flagged word recorded']);
+  assert.deepEqual((await db.list('digests')).map((d) => d.id), ['oz_oz-pat']);
+});
+
+// The sample day on the mockup: [minute, app, score].
+const SAMPLE = [[485, 'Messages', 2], [552, 'News', 7], [750, 'Shop', 9], [751, 'Shop', 8], [754, 'Shop', 8], [900, 'Photos', 5],
+  [1040, 'Forum', 4], [1360, 'Browser', 10], [1361, 'Browser', 10], [1363, 'Browser', 9]];
+
+for (const [preset, alerts] of [['strict', 4], ['balanced', 2], ['relaxed', 1]]) {
+  test(`the sample day gives ${alerts} alerts when ${preset}`, async () => {
+    const uid = `day-${preset}`;
+    await pair(uid);
+    await db.set(`users/${uid}/partners/${uid}-pat`, { preset });
+    const start = Date.now() - 24 * H;
+    await device(uid, Date.now() + 100 * H);
+    let visit = 0;
+    for (const [i, [minute, app, severity]] of SAMPLE.entries()) {
+      const before = SAMPLE[i - 1];
+      if (!before || before[1] !== app || minute - before[0] >= 5) visit += 1;
+      const at = start + (minute - 485) * 60e3;
+      await event(uid, `e${i}`, { kind: 'detection', severity, app, visit: `${uid}-${visit}`, at }, at);
+      // The server runs every minute, so it sees each screen as it arrives.
+      await sweep(at + 30e3);
+    }
+    await sweep(start + 23 * H);
+    assert.equal(sent.filter((s) => s.endsWith('flagged word recorded')).length, alerts);
+  });
+}
 
 test('each device on an account alerts for itself and is named', async () => {
   await pair('mo');
   await device('mo', Date.now());
   await db.set('users/mo/devices/pc', { name: 'Desk PC', state: 'ok', silent: false, lastSeen: new Date() });
   const start = Date.now() - 30e3;
-  await event('mo', 'e1', { kind: 'detection', severity: 8, app: 'Chrome' }, start);
-  await event('mo', 'e2', { kind: 'detection', severity: 8, app: 'msedge', deviceId: 'pc' }, start + 1);
-  await event('mo', 'e3', { kind: 'detection', severity: 8, app: 'msedge', deviceId: 'pc' }, start + 2);
+  await event('mo', 'e1', { kind: 'detection', severity: 9, app: 'Chrome' }, start);
+  await event('mo', 'e2', { kind: 'detection', severity: 9, app: 'msedge', deviceId: 'pc' }, start + 1);
+  await event('mo', 'e3', { kind: 'detection', severity: 9, app: 'msedge', deviceId: 'pc' }, start + 2);
   await sweep();
   assert.equal(sent.length, 2);
   assert.ok(bodies[0].includes('Chrome on Laptop'), bodies[0]);
@@ -207,6 +286,7 @@ test('deleting an account tells the partner and removes everything, including th
   await db.set(`users/other/partners/${uid}`, { email });
   await db.set(`users/${uid}/watching/other`, { email: 'o@example.com' });
   await db.set(`users/${uid}/usage/u1`, { app: 'Chrome' });
+  await db.set(`visits/${uid}_v9`, { uid, endsAt: new Date(Date.now() + 100 * H) });
   await db.set(`users/${uid}/allowed/com.bank`, { name: 'Bank' });
   await db.set(`users/${uid}/held/h1`, { word: 'cat' });
   await db.set(`users/${uid}/settings/pictures`, { level: 'low' });
@@ -217,7 +297,7 @@ test('deleting an account tells the partner and removes everything, including th
 
   assert.deepEqual(sent, [`${uid}-token: hal deleted their account`]);
   for (const path of [`users/${uid}`, `users/${uid}/devices/d1`, `users/${uid}/events/e0`, `users/${uid}/pushTokens/d1`,
-    `users/${uid}/settings/pictures`,
+    `users/${uid}/settings/pictures`, `visits/${uid}_v9`,
     `users/${uid}/partners/${uid}-pat`, `users/other/partners/${uid}`, `invites/CODE-${uid}`]) {
     assert.equal(await db.get(path), null, path);
   }
@@ -307,13 +387,13 @@ test('a declined or withdrawn request keeps what was held and is not chased', as
 
 const prefs = (uid, alerts) => db.set(`users/${uid}/partners/${uid}-pat`, { alerts });
 
-test('each kind is pushed, saved for a daily summary or dropped, as the partner chose', async () => {
+test('Missing spells are pushed, saved for the daily summary or dropped, as the partner chose', async () => {
   await pair('vi');
-  await prefs('vi', { high: 2, medium: 0, low: 1, breaks: 1 });
+  await prefs('vi', { high: 0, medium: 1, low: 2, breaks: 1 });
   const start = quarter(Date.now());
   await device('vi', start + 40 * H);
-  await event('vi', 'h', { kind: 'detection', severity: 9, app: 'Chrome' }, start - 40e3);
-  await event('vi', 'l', { kind: 'detection', severity: 2, app: 'Chrome' }, start - 30e3);
+  await event('vi', 'm', { kind: 'detection', severity: 6, app: 'Chrome' }, start - 40e3);
+  await event('vi', 'h', { kind: 'detection', severity: 8, app: 'Mail' }, start - 30e3);
   await event('vi', 'b', { kind: 'status', status: 'access_lost', at: start }, start - 20e3);
   await sweep(start);
   assert.equal(sent.length, 0);
@@ -321,21 +401,21 @@ test('each kind is pushed, saved for a daily summary or dropped, as the partner 
   assert.equal(sent.length, 0);
   await sweep(start + 25 * H);
   assert.deepEqual(sent, ['vi-token: vi: daily summary']);
-  assert.match(bodies[0], /1 low flag, 1 Missing spell/);
+  assert.match(bodies[0], /^2 flags that did not alert you, highest 8 of 10, 1 Missing spell/);
   await sweep(start + 50 * H);
   assert.equal(sent.length, 1);
 });
 
-test('with no choice made, high flags and breaks are immediate, medium waits and low is quiet', async () => {
+test('a low flag is only recorded, and a summary saved before visits is still sent whole', async () => {
   await pair('wi');
   const start = quarter(Date.now());
   await device('wi', start + 40 * H);
+  await db.set('digests/wi_wi-pat', { uid: 'wi', partner: 'wi-pat', dueAt: new Date(start + H), medium: 2 });
   await event('wi', 'l', { kind: 'detection', severity: 2, app: 'Chrome' }, start - 40e3);
-  await event('wi', 'm', { kind: 'detection', severity: 5, app: 'Chrome' }, start - 30e3);
   await sweep(start);
   assert.equal(sent.length, 0);
   await sweep(start + 25 * H);
-  assert.match(bodies[0], /^1 medium flag\./);
+  assert.match(bodies[0], /^2 flags that did not alert you\./);
 });
 
 test('asking for help is pushed to the partner with the message', async () => {
