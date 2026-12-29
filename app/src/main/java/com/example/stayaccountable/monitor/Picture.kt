@@ -2,6 +2,7 @@ package com.example.stayaccountable.monitor
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Build
 import android.util.Log
 import android.view.Display
@@ -36,8 +37,8 @@ class Picture(private val service: AccessibilityService, private val executor: E
         }
     }
 
-    /** Calls [onText] with one string for each block of text, only when the screen has changed. */
-    fun read(onText: (List<String>) -> Unit) {
+    /** Calls [onText] with each block of text and where it sat, only when the screen has changed. */
+    fun read(onText: (List<Pair<String, Rect?>>) -> Unit) {
         if (busy) return
         busy = true
         take { bitmap ->
@@ -50,7 +51,7 @@ class Picture(private val service: AccessibilityService, private val executor: E
             last = small
             reader.process(InputImage.fromBitmap(bitmap, 0))
                 .addOnSuccessListener(executor) { found ->
-                    onText(found.textBlocks.map { block -> block.lines.joinToString(" ") { it.text } })
+                    onText(found.textBlocks.map { block -> block.lines.joinToString(" ") { it.text } to block.boundingBox })
                 }
                 .addOnFailureListener(executor) { Log.w(TAG, "Could not read the picture", it) }
                 .addOnCompleteListener(executor) {

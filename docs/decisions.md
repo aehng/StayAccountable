@@ -56,4 +56,6 @@ Each device has its own Missing spells and its own alert cooldown: activity on o
 
 ## One entry per screen (2026-12-28)
 
-What is found on a screen is recorded as one entry: the strongest item, plus half the second and a quarter of the third, up to 10. Repeats add nothing, items judged harmless add nothing unless they are the strongest, and words and pictures are scored together. The entry stays open 20 seconds from the first find, so alerts are that much later.
+What is found on a screen is recorded as one entry: the strongest item, plus half the second and a quarter of the third, up to 10. Repeats add nothing, items judged harmless add nothing unless they are the strongest, and words and pictures are scored together. The entry stays open 1 minute from the first find, so alerts are that much later.
+
+Each entry also keeps a sketch of the screen at the first find: up to 60 grey blocks on a 64 by 64 grid and where the flagged words sat, about 250 bytes and no picture. Android only; a screen read from a picture (Samsung Internet) sketches the lines of text it read, and games and video give nothing.

@@ -13,6 +13,9 @@ class ScreenEntry {
 
     private val found = LinkedHashMap<String, Item>()
 
+    /** The screen as it was at the first find, as [Sketch] writes it. */
+    var sketch: String? = null
+
     fun has(word: String) = word in found
 
     fun add(word: String, severity: Int, listed: Int, count: Int, detail: Map<String, Any>) {
@@ -57,6 +60,7 @@ class ScreenEntry {
         if (!lead.picture && has(PICTURE)) fields["picture"] = true
         // Shown as the list's level when context alone moved the score.
         if (found.size == 1 && lead.listed != lead.severity) fields["listed"] = lead.listed
+        sketch?.let { fields["sketch"] = it }
         return fields
     }
 

@@ -27,10 +27,11 @@ data class Event(
     val snippet: String = "", val where: String = "", val context: String = "",
     val id: String = "", val from: Long? = null, val listed: Int? = null, val fine: Boolean = false, val held: Boolean = false, val device: String = "",
     val items: List<Item> = emptyList(), val picture: Boolean = false,
+    val sketch: String = "", val spot: String = "",
 )
 
 /** One of the things found on a screen. */
-data class Item(val word: String, val severity: Int, val count: Int, val snippet: String)
+data class Item(val word: String, val severity: Int, val count: Int, val snippet: String, val spot: String = "")
 
 /** A request to leave [target] unread. [approved] is null until a partner decides. */
 data class Allowed(
@@ -325,10 +326,12 @@ object Repo {
         items = (doc.get("items") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map {
             Item(
                 it["word"] as? String ?: "", (it["severity"] as? Number)?.toInt() ?: 0,
-                (it["count"] as? Number)?.toInt() ?: 1, it["snippet"] as? String ?: "",
+                (it["count"] as? Number)?.toInt() ?: 1, it["snippet"] as? String ?: "", it["spot"] as? String ?: "",
             )
         },
         picture = doc.getBoolean("picture") == true,
+        sketch = doc.getString("sketch").orEmpty(),
+        spot = doc.getString("spot").orEmpty(),
     )
 
     fun watchDevices(owner: String, onChange: (List<Device>) -> Unit): ListenerRegistration =

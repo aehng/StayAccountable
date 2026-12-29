@@ -238,6 +238,8 @@ class PersonActivity : PartnerScreen() {
                 if (item.snippet.isNotEmpty()) shownWord.text(item.snippet)
             }
             if (event.where.isNotEmpty()) shownWord.muted("On screen: ${event.where}")
+            val spots = if (event.items.isEmpty()) listOf(event.spot to event.snippet) else event.items.map { it.spot to it.snippet }
+            sketchCard(event.sketch, spots)
         } else {
             button(if (event.items.size > 1) "Tap to show what was found" else "Tap to show the word", Kind.OUTLINED) { showWord = true; render() }
         }
@@ -249,9 +251,17 @@ class PersonActivity : PartnerScreen() {
     private fun LinearLayout.pictureFlag(event: Event, tag: Tag) {
         title("${tag.label} picture in ${event.app}")
         muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. The phone judged what was on screen to be revealing or explicit. Swimwear and underwear, such as in a shop, can set this off.")
-        card().text("No picture was saved or sent. There is nothing to show beyond the app and the time.", top = 0)
+        card().text("No picture was saved or sent. ${if (event.sketch.isEmpty()) "There is nothing to show beyond the app and the time." else "The sketch below shows only where things sat."}", top = 0)
+        sketchCard(event.sketch, emptyList())
         if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
         else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }
+    }
+
+    private fun LinearLayout.sketchCard(sketch: String, spots: List<Pair<String, String>>) {
+        if (sketch.isEmpty()) return
+        val card = card()
+        card.muted("The screen at the first find. Grey shapes are other things, with nothing in them.", top = 0)
+        card.addView(SketchView(context, sketch, spots))
     }
 
     private fun LinearLayout.missingAbout() {

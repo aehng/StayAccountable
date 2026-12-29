@@ -10,6 +10,7 @@ import {
 import { getMessaging, getToken, isSupported } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-messaging.js';
 import { installGuide } from './install.js';
 import { breaks, week } from './timeline.js';
+import { sketchOf, spotOf } from './sketch.js';
 
 // The word for a stretch without monitoring. Kept in one place: it has been changed before.
 const MISSING = 'Missing';
@@ -343,6 +344,21 @@ function personScreen(data) {
   ];
 }
 
+// Grey shapes where things sat, and the snippets where the flagged words were.
+function sketchCard(event) {
+  const sketch = sketchOf(event.sketch);
+  if (!sketch) return null;
+  const place = (b) => `left:${b.x / 0.64}%;top:${b.y / 0.64}%;width:${b.w / 0.64}%;height:${b.h / 0.64}%`;
+  const spots = (event.items ?? [event]).map((i) => [spotOf(i.spot), i.snippet]).filter(([spot]) => spot);
+  return card(
+    muted('The screen at the first find. Grey shapes are other things, with nothing in them.'),
+    h('div', { class: 'sketch', style: `aspect-ratio:1/${sketch.tall}` },
+      sketch.blocks.map((b) => h('i', { style: place(b) })),
+      // Narrow things, such as a button, are widened enough to read.
+      spots.map(([b, text]) => h('span', { style: `left:${Math.min(b.x, 40) / 0.64}%;top:${b.y / 0.64}%;width:${Math.max(b.w, 24) / 0.64}%;height:${b.h / 0.64}%` }, text ?? ''))),
+  );
+}
+
 function flagScreen(data, id) {
   const event = record(data).find((e) => e.id === id);
   if (!event) return [muted('This entry is no longer in the record.')];
@@ -354,7 +370,8 @@ function flagScreen(data, id) {
     return [
       h('h1', {}, `${tag[1]} picture in ${event.app}`),
       muted(`${dayName(event.at)} at ${clock(event.at)}${onDevice(data, event.deviceId)}. The phone judged what was on screen to be revealing or explicit. Swimwear and underwear, such as in a shop, can set this off.`),
-      card(muted('No picture was saved or sent. There is nothing to show beyond the app and the time.')),
+      card(muted(`No picture was saved or sent. ${event.sketch ? 'The sketch below shows only where things sat.' : 'There is nothing to show beyond the app and the time.'}`)),
+      sketchCard(event),
       fine,
     ];
   }
@@ -372,6 +389,7 @@ function flagScreen(data, id) {
       ? event.items.flatMap((i) => [h('b', { style: 'font-size:18px' }, `${i.word}${times(i)} · ${severityTag(i.severity)[1]}`), i.snippet && h('span', {}, i.snippet)])
       : [h('b', { style: 'font-size:18px' }, event.word), h('span', {}, event.snippet ?? '')]), event.where && muted(`On screen: ${event.where}`))
       : button(event.items?.length > 1 ? 'Tap to show what was found' : 'Tap to show the word', () => { state.revealed = id; render(); }, 'outlined'),
+    shown && sketchCard(event),
     fine,
     muted('At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. No picture is taken.'),
   ];

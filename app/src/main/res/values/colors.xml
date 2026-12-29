@@ -25,4 +25,6 @@
     <color name="missing_card">#E3E6E9</color>
     <color name="missing_chip">#D9DDE1</color>
     <color name="missing_edge">#E10600</color>
+    <color name="sketch_block">#DFE7EC</color>
+    <color name="sketch_hit">#FFE1A8</color>
 </resources>
