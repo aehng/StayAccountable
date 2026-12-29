@@ -26,7 +26,12 @@ data class Event(
     val kind: String, val word: String, val severity: Int, val app: String, val status: String, val at: Long,
     val snippet: String = "", val where: String = "", val context: String = "",
     val id: String = "", val from: Long? = null, val listed: Int? = null, val fine: Boolean = false, val held: Boolean = false, val device: String = "",
+    val items: List<Item> = emptyList(), val picture: Boolean = false,
+    val sketch: String = "", val spot: String = "",
 )
+
+/** One of the things found on a screen. */
+data class Item(val word: String, val severity: Int, val count: Int, val snippet: String, val spot: String = "")
 
 /** A request to leave [target] unread. [approved] is null until a partner decides. */
 data class Allowed(
@@ -164,8 +169,9 @@ object Repo {
             mapOf("app" to app, "from" to from, "to" to to, "deviceId" to deviceId(context), "createdAt" to FieldValue.serverTimestamp()),
         )
 
-    fun watchUsage(owner: String, onChange: (List<Usage>) -> Unit): ListenerRegistration =
-        userDoc(owner).collection("usage").orderBy("from", Query.Direction.DESCENDING).limit(60)
+    /** Every stretch that started at [since] or later, so a day's totals are whole. */
+    fun watchUsage(owner: String, since: Long, onChange: (List<Usage>) -> Unit): ListenerRegistration =
+        userDoc(owner).collection("usage").whereGreaterThanOrEqualTo("from", since)
             .addSnapshotListener { snapshot, _ ->
                 snapshot?.let { s ->
                     onChange(s.documents.map { Usage(it.getString("app").orEmpty(), it.getLong("from") ?: 0, it.getLong("to") ?: 0) })
@@ -318,6 +324,15 @@ object Repo {
         fine = doc.contains("fineAt"),
         held = doc.reference.parent.id == "held",
         device = doc.getString("deviceId").orEmpty(),
+        items = (doc.get("items") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map {
+            Item(
+                it["word"] as? String ?: "", (it["severity"] as? Number)?.toInt() ?: 0,
+                (it["count"] as? Number)?.toInt() ?: 1, it["snippet"] as? String ?: "", it["spot"] as? String ?: "",
+            )
+        },
+        picture = doc.getBoolean("picture") == true,
+        sketch = doc.getString("sketch").orEmpty(),
+        spot = doc.getString("spot").orEmpty(),
     )
 
     fun watchDevices(owner: String, onChange: (List<Device>) -> Unit): ListenerRegistration =

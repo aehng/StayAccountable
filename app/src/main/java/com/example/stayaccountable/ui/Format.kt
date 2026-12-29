@@ -13,7 +13,7 @@ fun ago(time: Long): CharSequence =
 
 fun clock(time: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(time))
 
-private fun midnight(time: Long) = Calendar.getInstance().apply {
+fun midnight(time: Long) = Calendar.getInstance().apply {
     timeInMillis = time
     set(Calendar.HOUR_OF_DAY, 0)
     set(Calendar.MINUTE, 0)

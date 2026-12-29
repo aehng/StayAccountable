@@ -9,7 +9,8 @@ import {
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { getMessaging, getToken, isSupported } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-messaging.js';
 import { installGuide } from './install.js';
-import { breaks, week } from './timeline.js';
+import { appTotals, breaks, week } from './timeline.js';
+import { BUTTON, CARD, FIELD, PICTURE, PLAIN, sketchOf, spotOf } from './sketch.js';
 
 // The word for a stretch without monitoring. Kept in one place: it has been changed before.
 const MISSING = 'Missing';
@@ -50,6 +51,8 @@ const row = (title, sub, { tag, onclick, key } = {}) => h(
 const choices = (labels, selected, pick) => h('div', { class: 'choices' },
   labels.map((label, i) => h('button', { type: 'button', 'aria-pressed': String(i === selected), onclick: () => pick(i) }, label)));
 const input = (props) => h('input', props);
+const what = (e) => (e.context === 'picture' ? 'picture' : e.picture ? 'words and picture' : e.items?.length > 1 ? 'words' : 'word');
+const times = (i) => (i.count > 1 && i.word !== 'picture' ? ` ×${i.count}` : '');
 const severityTag = (severity) => (severity >= 8 ? ['high', 'High'] : severity >= 5 ? ['medium', 'Medium'] : ['low', 'Low']);
 const level = (severity) => (severity <= 0 ? 0 : severity < 5 ? 1 : severity < 8 ? 2 : 3);
 
@@ -135,7 +138,8 @@ function watchPerson(uid, email) {
   listen(doc(db, 'users', uid), (s) => { data.name = s.data()?.name ?? ''; data.phone = s.data()?.phone ?? ''; });
   listen(query(at('events'), orderBy('at', 'desc'), limit(200)), (s) => { data.events = docs(s); });
   listen(at('devices'), (s) => { data.allDevices = docs(s).map((d) => ({ ...d, lastSeen: d.lastSeen?.toMillis() ?? 0, removedAt: d.removedAt?.toMillis() })); data.devices = data.allDevices.filter((d) => !d.removedAt); });
-  listen(query(at('usage'), orderBy('from', 'desc'), limit(60)), (s) => { data.usage = docs(s); });
+  // From an hour before midnight: a stretch crossing it is at most 10 minutes long.
+  listen(query(at('usage'), where('from', '>=', midnight(Date.now()) - 3600000)), (s) => { data.usage = docs(s); });
   listen(at('words'), (s) => { data.words = new Map(docs(s).map((d) => [d.id, d.severity])); });
   listen(at('suggestions'), (s) => { data.suggestions = docs(s); });
   listen(doc(db, 'users', uid, 'settings', 'pictures'), (s) => { data.pictureLevel = PICTURE_LEVELS.some(([key]) => key === s.data()?.level) ? s.data().level : 'high'; });
@@ -278,7 +282,7 @@ function timeline(data) {
     ...flags.map((e) => [e.at, () => {
       const context = { likely: 'context looks explicit', harmless: 'looks harmless', unclear: 'context is unclear' }[e.context];
       const tag = severityTag(e.severity);
-      return row(`${tag[1]} ${e.context === 'picture' ? 'picture' : 'word'} in ${e.app}`, [clock(e.at), deviceName(data, e.deviceId), context, e.fineAt && 'marked fine'].filter(Boolean).join(', '),
+      return row(`${tag[1]} ${what(e)} in ${e.app}`, [clock(e.at), deviceName(data, e.deviceId), context, e.fineAt && 'marked fine'].filter(Boolean).join(', '),
         { tag, key: e.id, onclick: () => { location.hash = `#/person/${data.uid}/flag/${e.id}`; } });
     }]),
     ...gaps.map((gap) => [gap.start, () => {
@@ -341,6 +345,31 @@ function personScreen(data) {
   ];
 }
 
+// Shapes where things sat, and the snippets where the flagged words were.
+function sketchCard(event) {
+  const sketch = sketchOf(event.sketch);
+  if (!sketch) return null;
+  const place = (b) => `left:${b.x / 0.64}%;top:${b.y / 1.28}%;width:${b.w / 0.64}%;height:${b.h / 1.28}%`;
+  // Text is drawn as its lines. Four stands for four or more: as many as fit at the usual spacing.
+  const lines = (b) => {
+    const counted = Math.floor(b.kind / 3) + 1;
+    const n = counted < 4 ? counted : Math.max(4, Math.round(b.h / 3.2));
+    return Array.from({ length: n }, (_, i) => h('s', { style: `width:${i === n - 1 ? (b.kind % 3 + 1) * 33.4 : 100}%` }));
+  };
+  // Named apart from the page's own buttons and cards, whose styles would reshape them.
+  const shape = { [PICTURE]: 's-picture', [BUTTON]: 's-button', [FIELD]: 's-field', [CARD]: 's-card', [PLAIN]: 's-plain' };
+  const draw = (b) => h('i', { class: shape[b.kind] ?? 's-text', style: place(b) }, shape[b.kind] ? [] : lines(b));
+  // A computer records no snippet, so the word itself marks the place.
+  const spots = (event.items ?? [event]).map((i) => [spotOf(i.spot), i.snippet || i.word]).filter(([spot]) => spot);
+  return card(
+    muted('The screen at the first find. Lines are text, hills are pictures, round blocks are buttons. None of what they held is kept.'),
+    h('div', { class: sketch.tall < 1 ? 'sketch wide' : 'sketch', style: `aspect-ratio:1/${sketch.tall}` },
+      sketch.blocks.map(draw),
+      // Narrow things, such as a button, are widened enough to read.
+      spots.map(([b, text]) => h('span', { style: `left:${Math.min(b.x, 40) / 0.64}%;top:${b.y / 1.28}%;width:${Math.max(b.w, 24) / 0.64}%;height:${b.h / 1.28}%` }, text ?? ''))),
+  );
+}
+
 function flagScreen(data, id) {
   const event = record(data).find((e) => e.id === id);
   if (!event) return [muted('This entry is no longer in the record.')];
@@ -352,22 +381,26 @@ function flagScreen(data, id) {
     return [
       h('h1', {}, `${tag[1]} picture in ${event.app}`),
       muted(`${dayName(event.at)} at ${clock(event.at)}${onDevice(data, event.deviceId)}. The phone judged what was on screen to be revealing or explicit. Swimwear and underwear, such as in a shop, can set this off.`),
-      card(muted('No picture was saved or sent. There is nothing to show beyond the app and the time.')),
+      card(muted(`No picture was saved or sent. ${event.sketch ? 'The sketch below shows only where things sat.' : 'There is nothing to show beyond the app and the time.'}`)),
+      sketchCard(event),
       fine,
     ];
   }
   const moved = event.listed != null && event.listed !== event.severity;
   const shown = state.revealed === id;
   return [
-    h('h1', {}, `${tag[1]} word in ${event.app}`),
+    h('h1', {}, `${tag[1]} ${what(event)} in ${event.app}`),
     muted(`${dayName(event.at)} at ${clock(event.at)}${onDevice(data, event.deviceId)}. A word on screen does not show intent.`),
     card(
       h('b', {}, { likely: 'Context looks explicit', harmless: 'Context may be harmless', unclear: 'Context is unclear' }[event.context] ?? 'Context was not judged'),
       muted(moved ? `Counted as ${tag[1]}, not ${severityTag(event.listed)[1]}. It still shows here.`
         : 'The phone’s own guess. It never hides a match, but it can count it higher or lower.'),
     ),
-    shown ? card(h('b', { style: 'font-size:18px' }, event.word), h('span', {}, event.snippet ?? ''), event.where && muted(`On screen: ${event.where}`))
-      : button('Tap to show the word', () => { state.revealed = id; render(); }, 'outlined'),
+    shown ? card(...(event.items
+      ? event.items.flatMap((i) => [h('b', { style: 'font-size:18px' }, `${i.word}${times(i)} · ${severityTag(i.severity)[1]}`), i.snippet && h('span', {}, i.snippet)])
+      : [h('b', { style: 'font-size:18px' }, event.word), h('span', {}, event.snippet ?? '')]), event.where && muted(`On screen: ${event.where}`))
+      : button(event.items?.length > 1 ? 'Tap to show what was found' : 'Tap to show the word', () => { state.revealed = id; render(); }, 'outlined'),
+    shown && sketchCard(event),
     fine,
     muted('At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. No picture is taken.'),
   ];
@@ -402,17 +435,11 @@ function requestsScreen(data) {
 }
 
 function appsScreen(data) {
-  let day = '';
+  const totals = appTotals(data.usage, midnight(Date.now()));
   return [
     h('h1', {}, 'App use'),
-    !data.usage.length && muted('Nothing recorded yet.'),
-    data.usage.flatMap((use) => {
-      const name = dayName(use.from);
-      const line = row(use.app, `${duration(use.to - use.from)}, ${clock(use.from)}`);
-      if (name === day) return [line];
-      day = name;
-      return [h('h2', {}, name), line];
-    }),
+    totals.length ? h('h2', {}, 'Today') : muted('Nothing recorded today.'),
+    totals.map(([app, time]) => row(app, duration(time))),
     muted('Recorded whenever monitoring is on. App names only, not websites. Uses under 5 seconds are left out.'),
   ];
 }

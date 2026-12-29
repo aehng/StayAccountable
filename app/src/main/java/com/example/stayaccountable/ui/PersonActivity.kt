@@ -3,6 +3,7 @@ package com.example.stayaccountable.ui
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import androidx.activity.addCallback
@@ -11,8 +12,10 @@ import com.example.stayaccountable.data.ALERT_DEFAULTS
 import com.example.stayaccountable.data.Event
 import com.example.stayaccountable.data.Person
 import com.example.stayaccountable.data.Repo
+import com.stayaccountable.engine.AppSession
 import com.stayaccountable.engine.Break
 import com.stayaccountable.engine.Timeline
+import com.stayaccountable.engine.appTotals
 import java.util.TimeZone
 
 /** What a partner sees about one person: their week, and the pages that open from it. */
@@ -175,8 +178,15 @@ class PersonActivity : PartnerScreen() {
             },
             "marked fine".takeIf { event.fine },
         ).joinToString(", ")
-        val what = if (event.context == "picture") "picture" else "word"
+        val what = what(event)
         rows[event.id] = row("${tag.label} $what in ${event.app}", context, tag) { flagId = event.id; open(FLAG) }
+    }
+
+    private fun what(event: Event) = when {
+        event.context == "picture" -> "picture"
+        event.picture -> "words and picture"
+        event.items.size > 1 -> "words"
+        else -> "word"
     }
 
     private fun LinearLayout.gapRow(gap: Break) {
@@ -202,7 +212,7 @@ class PersonActivity : PartnerScreen() {
         val event = data.record.firstOrNull { it.id == flagId } ?: return run { muted("This entry is no longer in the record.") }
         val tag = Tag.of(event.severity)
         if (event.context == "picture") return pictureFlag(event, tag)
-        title("${tag.label} word in ${event.app}")
+        title("${tag.label} ${what(event)} in ${event.app}")
         muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. A word on screen does not show intent.")
         val guess = card()
         guess.text(
@@ -221,11 +231,22 @@ class PersonActivity : PartnerScreen() {
         )
         if (showWord) {
             val shownWord = card()
-            shownWord.text(event.word, 18f, bold = true, top = 0)
-            if (event.snippet.isNotEmpty()) shownWord.text(event.snippet)
+            if (event.items.isEmpty()) {
+                shownWord.text(event.word, 18f, bold = true, top = 0)
+                if (event.snippet.isNotEmpty()) shownWord.text(event.snippet)
+            }
+            for ((index, item) in event.items.withIndex()) {
+                val times = if (item.count > 1 && item.word != "picture") " ×${item.count}" else ""
+                shownWord.text("${item.word}$times · ${Tag.of(item.severity).label}", 18f, bold = true, top = if (index == 0) 0 else 12)
+                if (item.snippet.isNotEmpty()) shownWord.text(item.snippet)
+            }
             if (event.where.isNotEmpty()) shownWord.muted("On screen: ${event.where}")
+            // A computer records no snippet, so the word itself marks the place.
+            val spots = if (event.items.isEmpty()) listOf(event.spot to event.snippet.ifEmpty { event.word })
+                else event.items.map { it.spot to it.snippet.ifEmpty { it.word } }
+            sketchCard(event.sketch, spots)
         } else {
-            button("Tap to show the word", Kind.OUTLINED) { showWord = true; render() }
+            button(if (event.items.size > 1) "Tap to show what was found" else "Tap to show the word", Kind.OUTLINED) { showWord = true; render() }
         }
         if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
         else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }
@@ -235,9 +256,18 @@ class PersonActivity : PartnerScreen() {
     private fun LinearLayout.pictureFlag(event: Event, tag: Tag) {
         title("${tag.label} picture in ${event.app}")
         muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. The phone judged what was on screen to be revealing or explicit. Swimwear and underwear, such as in a shop, can set this off.")
-        card().text("No picture was saved or sent. There is nothing to show beyond the app and the time.", top = 0)
+        card().text("No picture was saved or sent. ${if (event.sketch.isEmpty()) "There is nothing to show beyond the app and the time." else "The sketch below shows only where things sat."}", top = 0)
+        sketchCard(event.sketch, emptyList())
         if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
         else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }
+    }
+
+    private fun LinearLayout.sketchCard(sketch: String, spots: List<Pair<String, String>>) {
+        if (sketch.isEmpty()) return
+        val card = card()
+        card.muted("The screen at the first find. Lines are text, hills are pictures, round blocks are buttons. None of what they held is kept.", top = 0)
+        card.addView(SketchView(context, sketch, spots))
+        (card.getChildAt(card.childCount - 1).layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL
     }
 
     private fun LinearLayout.missingAbout() {
@@ -262,13 +292,10 @@ class PersonActivity : PartnerScreen() {
     private fun LinearLayout.apps() {
         backToPerson()
         title("App use")
-        if (data.usage.isEmpty()) muted("Nothing recorded yet.")
-        var day = ""
-        for (use in data.usage) {
-            val name = dayName(use.from)
-            if (name != day) heading(name, 14).also { day = name }
-            row(use.app, "${duration(use.to - use.from)}, ${clock(use.from)}")
-        }
+        val totals = appTotals(data.usage.map { AppSession(it.app, it.from, it.to) }, midnight(System.currentTimeMillis()))
+        if (totals.isEmpty()) muted("Nothing recorded today.")
+        else heading("Today", 14)
+        for ((app, time) in totals) row(app, duration(time))
         muted("Recorded whenever monitoring is on. App names only, not websites. Uses under 5 seconds are left out.", top = 16, size = 13f)
     }
 

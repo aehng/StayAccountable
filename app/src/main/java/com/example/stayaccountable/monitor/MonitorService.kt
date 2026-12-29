@@ -5,6 +5,9 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.Rect
+import android.view.WindowManager
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
@@ -25,6 +28,8 @@ import com.example.stayaccountable.ui.PhoneActivity
 import com.google.firebase.firestore.ListenerRegistration
 import com.stayaccountable.engine.AppSession
 import com.stayaccountable.engine.AppSessions
+import com.stayaccountable.engine.Box
+import com.stayaccountable.engine.Sketch
 import com.stayaccountable.engine.BrowserPages
 import com.stayaccountable.engine.Excerpt
 import com.stayaccountable.engine.Finance
@@ -32,12 +37,14 @@ import com.stayaccountable.engine.ImageCheck
 import com.stayaccountable.engine.Matcher
 import com.stayaccountable.engine.PictureRead
 import com.stayaccountable.engine.RepeatFilter
+import com.stayaccountable.engine.ScreenEntry
 import com.stayaccountable.engine.SensitiveApps
 import com.stayaccountable.engine.Sensitivity
 import com.stayaccountable.engine.Sites
 import com.stayaccountable.engine.SkipList
 import com.stayaccountable.engine.SkipRequest
 import com.stayaccountable.engine.Trail
+import com.stayaccountable.engine.WebApp
 import com.stayaccountable.engine.Severity
 import com.stayaccountable.engine.Word
 import com.stayaccountable.engine.WordList
@@ -68,9 +75,15 @@ class MonitorService : AccessibilityService() {
     private var approvalsFor: String? = null
     private var approvals: ListenerRegistration? = null
 
+    // A screensaver is not something anyone is looking at, or time spent in an app.
+    @Volatile private var dreaming = false
+
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_SCREEN_OFF) dreaming = intent.action == Intent.ACTION_DREAMING_STARTED
+            if (intent.action == Intent.ACTION_DREAMING_STOPPED) return
             worker.post {
+                record()
                 sessions.stop(System.currentTimeMillis())?.let(::recordSession)
                 // The model holds a couple of hundred megabytes, so it is not kept while nobody is looking.
                 judge.close()
@@ -78,6 +91,16 @@ class MonitorService : AccessibilityService() {
             }
         }
     }
+
+    /** What has been found on the screen in front, waiting a short while for the rest of it. */
+    private class Open(val app: String, val site: String?, val label: String, val request: String?) {
+        val entry = ScreenEntry()
+        // Words are placed on the sketch only from the first read; later ones may have scrolled.
+        var read = false
+    }
+
+    private var open: Open? = null
+    private val close = Runnable { record() }
 
     // On a timer rather than on events: a playing video sends none.
     private val look = object : Runnable {
@@ -88,7 +111,7 @@ class MonitorService : AccessibilityService() {
     }
 
     // One piece of screen text and the kinds of view it sits in.
-    private class Seen(val text: String, val path: List<String>, val editable: Boolean)
+    private class Seen(val text: String, val path: List<String>, val editable: Boolean, val box: Box?)
 
     // Reads are batched so scrolling stays smooth.
     @Volatile private var scheduled = false
@@ -104,7 +127,10 @@ class MonitorService : AccessibilityService() {
         worker = Handler(thread.looper)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) picture = Picture(this) { worker.post(it) }
         connected = true
-        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            addAction(Intent.ACTION_DREAMING_STARTED)
+            addAction(Intent.ACTION_DREAMING_STOPPED)
+        })
         Health.report(this)
         showStatus()
         worker.postDelayed(look, LOOK_EVERY_MS)
@@ -120,6 +146,7 @@ class MonitorService : AccessibilityService() {
     }
 
     private fun readScreen() {
+        if (dreaming) return
         val uid = Repo.uid ?: return
         followApprovals(uid)
         // The window in front decides, not the last event: keyboards and overlays send events too.
@@ -135,9 +162,11 @@ class MonitorService : AccessibilityService() {
         val started = SystemClock.elapsedRealtime()
         val seen = ArrayList<Seen>()
         val budget = intArrayOf(MAX_NODES)
-        collect(root, emptyList(), seen, budget)
+        val boxes = ArrayList<Box>()
+        collect(root, emptyList(), seen, budget, boxes)
         val millis = SystemClock.elapsedRealtime() - started
-        report(app, label, seen, MAX_NODES - budget[0], millis)
+        // A browser read from a picture shows the tree only its toolbar, which is no sketch of the page.
+        report(app, label, seen, MAX_NODES - budget[0], millis, if (pictured(app, seen)) emptyList() else boxes)
         readPicture(app, label, seen)
     }
 
@@ -148,12 +177,14 @@ class MonitorService : AccessibilityService() {
     private fun readPicture(app: String, label: String, tree: List<Seen>) {
         val reader = picture ?: return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        val sharesPage = tree.any { node -> node.path.any { "WebView" in it } }
-        if (!PictureRead.wanted(app, sharesPage) || !getSystemService(PowerManager::class.java).isInteractive) return
+        if (!pictured(app, tree) || !getSystemService(PowerManager::class.java).isInteractive) return
         val started = SystemClock.elapsedRealtime()
         reader.read { blocks ->
-            val seen = blocks.map { Seen(it, listOf("android.webkit.WebView"), false) }
-            report(app, label, seen, 0, SystemClock.elapsedRealtime() - started)
+            val seen = blocks.map { (text, box) -> Seen(text, listOf("android.webkit.WebView"), false, box?.let(::box)) }
+            val words = seen.mapNotNull { node ->
+                node.box?.let { it.copy(kind = Sketch.text(node.text.length, it.right - it.left, it.bottom - it.top, textLine)) }
+            }
+            report(app, label, seen, 0, SystemClock.elapsedRealtime() - started, words)
         }
         if (!scheduled) {
             scheduled = true
@@ -161,10 +192,27 @@ class MonitorService : AccessibilityService() {
         }
     }
 
+    private fun pictured(app: String, tree: List<Seen>) =
+        PictureRead.wanted(app, tree.any { node -> node.path.any { "WebView" in it } })
+
+    private fun box(rect: Rect) = Box(rect.left, rect.top, rect.right, rect.bottom)
+
+    /** How high a line of ordinary text is, in pixels. */
+    private val textLine get() = (20 * resources.displayMetrics.density).toInt()
+
+    private val screen: Pair<Int, Int>
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds.let { it.width() to it.height() }
+        } else {
+            resources.displayMetrics.let { it.widthPixels to it.heightPixels }
+        }
+
+    private fun sketch(boxes: List<Box>) = screen.let { (width, height) -> Sketch.encode(boxes, width, height) }
+
     /** Checks a picture of the screen for explicit images, in the apps whose text would be read. */
     private fun lookAtScreen() {
         val reader = picture ?: return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || dreaming) return
         val uid = Repo.uid ?: return
         if (!getSystemService(PowerManager::class.java).isInteractive) return
         followApprovals(uid)
@@ -172,34 +220,72 @@ class MonitorService : AccessibilityService() {
         val app = root.packageName?.toString() ?: return
         if (app == packageName || app == SYSTEM_UI) return
         if (Health.watchOnly(this) || skips.skipsApp(app) || onSkippedSite(app, root)) return
-        reader.look { screen ->
-            val score = imageJudge.score(screen) ?: return@look
+        reader.look { picture ->
+            val score = imageJudge.score(picture) ?: return@look
             val severity = ImageCheck.severity(score, pictureSensitivity) ?: return@look
-            // Kept apart by severity, so a faint match does not hide a sure one that follows it.
-            if (!pictureRepeats.allow("picture$severity", app)) return@look
-            // Only that there was one, and where. The picture itself is gone when this returns.
-            val detail = mapOf("context" to "picture", "score" to score.toDouble())
-            Repo.recordDetection(this, "picture", severity, appLabel(app), detail, skips.holding(app, pages.site(app)))
-                ?.addOnFailureListener { Log.w(TAG, "Could not record a picture flag", it) }
+            val site = siteOf(app, rootInActiveWindow)
+            val current = open?.takeIf { it.app == app && it.site == site }
+            // Alone, a picture starts an entry only now and then. Kept apart by severity, so a faint match
+            // does not hide a sure one that follows it. Only that there was one is kept, never the picture.
+            if (current == null && !pictureRepeats.allow("picture$severity", app)) return@look
+            val into = current ?: start(app, site, appLabel(app)).also { new ->
+                val seen = ArrayList<Seen>()
+                val boxes = ArrayList<Box>()
+                rootInActiveWindow?.let { collect(it, emptyList(), seen, intArrayOf(MAX_NODES), boxes) }
+                if (!pictured(app, seen)) new.entry.sketch = sketch(boxes)
+            }
+            into.entry.picture(severity, score.toDouble())
         }
     }
 
-    private fun report(app: String, label: String, seen: List<Seen>, nodes: Int, millis: Long) {
+    private fun start(app: String, site: String?, label: String): Open {
+        record()
+        worker.postDelayed(close, ENTRY_OPEN_MS)
+        return Open(app, site, label, skips.holding(app, site)).also { open = it }
+    }
+
+    /** Writes the screen's one entry. Recorded for the partner only: a prompt would tell the person what was caught. */
+    private fun record() {
+        worker.removeCallbacks(close)
+        val done = open ?: return
+        open = null
+        val fields = done.entry.fields()
+        val word = fields.getValue("word") as String
+        val detail = fields - "word" - "severity"
+        Repo.recordDetection(this, word, done.entry.severity, done.label, detail, done.request)
+            ?.addOnFailureListener { Log.w(TAG, "Could not record a flag", it) }
+    }
+
+    private fun report(app: String, label: String, seen: List<Seen>, nodes: Int, millis: Long, boxes: List<Box>) {
         val screen = seen.joinToString("") { it.text + "\n" }
-        val found = matcher.match(screen)
-        // Recorded for the partner only. Nothing is shown here: a prompt would tell the person what was caught.
-        val judged = ArrayList<String>()
-        for (word in found) {
-            if (!repeats.allow(word.word, app)) continue
-            val detail = describe(word.word, seen)
-            judged += "${word.word}:${detail["context"]}:${detail["score"]}"
-            // Explicit context makes it high and harmless context lowers it; the list's level is kept alongside.
-            val severity = Severity.inContext(word.severity, detail["context"] as? String)
-            val levels = if (severity == word.severity) detail else detail + ("listed" to word.severity)
-            Repo.recordDetection(this, word.word, severity, label, levels, skips.holding(app, pages.site(app)))
-                ?.addOnFailureListener { Log.w(TAG, "Could not record a detection", it) }
+        val found = matcher.count(screen)
+        val site = siteOf(app, rootInActiveWindow)
+        var current = open?.takeIf { it.app == app && it.site == site }
+        // Every word is noted, so that the same ones do not start another entry for a minute.
+        val fresh = found.keys.count { repeats.allow(it.word, app) } > 0
+        if (current == null && fresh) {
+            current = start(app, site, label)
+            // So that a picture on the same screen lands in the same entry.
+            worker.postDelayed({ lookAtScreen() }, FIRST_LOOK_MS)
         }
-        Tuning.record(this, label, screen, found.map { it.word } + judged, nodes, millis)
+        val judged = ArrayList<String>()
+        if (current != null) {
+            val first = !current.read
+            current.read = true
+            if (current.entry.sketch == null) current.entry.sketch = sketch(boxes)
+            for ((word, times) in found) {
+                if (current.entry.has(word.word)) {
+                    current.entry.seen(word.word, times)
+                    continue
+                }
+                val detail = describe(word.word, seen, place = first)
+                judged += "${word.word}:${detail["context"]}:${detail["score"]}"
+                // Explicit context makes it high and harmless context lowers it.
+                val severity = Severity.inContext(word.severity, detail["context"] as? String)
+                current.entry.add(word.word, severity, word.severity, times, detail)
+            }
+        }
+        Tuning.record(this, label, screen, found.keys.map { it.word } + judged, nodes, millis)
     }
 
     private fun followApprovals(uid: String) {
@@ -223,7 +309,41 @@ class MonitorService : AccessibilityService() {
         val id = Sites.addressBar(app) ?: return false
         val bar = root.findAccessibilityNodeInfosByViewId(id).firstOrNull { it.isVisibleToUser }
         pages.see(app, bar?.text?.toString(), typing = bar?.isFocused == true)
-        return pages.site(app)?.let { skips.skipsSite(it) } == true
+        return siteOf(app, root)?.let { skips.skipsSite(it) } == true
+    }
+
+    /** The site in front: a home-screen web app's own address, or else what the address bar last showed. */
+    private fun siteOf(app: String, root: AccessibilityNodeInfo?): String? {
+        val id = Sites.addressBar(app) ?: return null
+        val shown = root?.findAccessibilityNodeInfosByViewId(id)?.any { it.isVisibleToUser } == true
+        val title = root?.window?.title?.toString()
+        return Sites.webApp(title, shown, webApps(app)) ?: pages.site(app)
+    }
+
+    // Read again now and then, so one added while monitoring runs is picked up.
+    private var installed: List<Pair<String, WebApp>> = emptyList()
+    private var installedAt = 0L
+
+    private fun webApps(browser: String): List<WebApp> {
+        val now = SystemClock.elapsedRealtime()
+        if (installedAt == 0L || now - installedAt > WEB_APPS_FRESH_MS) {
+            installedAt = now
+            val launchable = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            installed = packageManager.queryIntentActivities(launchable, 0)
+                .map { it.activityInfo.packageName }.distinct()
+                .filter { ".webapk" in it }
+                .mapNotNull { name ->
+                    runCatching {
+                        val info = packageManager.getApplicationInfo(name, PackageManager.GET_META_DATA)
+                        val data = info.metaData ?: return@runCatching null
+                        val url = data.getString("org.chromium.webapk.shell_apk.startUrl") ?: return@runCatching null
+                        val host = data.getString("org.chromium.webapk.shell_apk.runtimeHost").orEmpty()
+                        host to WebApp(packageManager.getApplicationLabel(info).toString(), url)
+                    }.getOrNull()
+                }
+            Log.i(TAG, "Home-screen web apps known: ${installed.size}")
+        }
+        return installed.filter { it.first == browser }.map { it.second }
     }
 
     /** Once per app or site that sounds like a bank or wallet, offers to ask the partner to skip it. */
@@ -263,10 +383,12 @@ class MonitorService : AccessibilityService() {
     }
 
     /** The words around the match, where it sat, and what the on-phone model makes of it. */
-    private fun describe(word: String, seen: List<Seen>): Map<String, Any> {
+    private fun describe(word: String, seen: List<Seen>, place: Boolean): Map<String, Any> {
         for (node in seen) {
             val excerpt = Excerpt.around(matcher, word, node.text) ?: continue
             val detail = mutableMapOf<String, Any>("snippet" to excerpt, "where" to Trail.of(node.path, node.editable))
+            val (width, height) = screen
+            if (place) node.box?.let { Sketch.spot(it, width, height) }?.let { detail["spot"] = it }
             judge.judge(excerpt)?.let {
                 detail["context"] = it.label
                 detail["score"] = it.score.toDouble()
@@ -276,13 +398,20 @@ class MonitorService : AccessibilityService() {
         return emptyMap()
     }
 
-    private fun collect(node: AccessibilityNodeInfo, above: List<String>, out: MutableList<Seen>, budget: IntArray) {
+    private fun collect(node: AccessibilityNodeInfo, above: List<String>, out: MutableList<Seen>, budget: IntArray, boxes: MutableList<Box>) {
         if (budget[0]-- <= 0 || !node.isVisibleToUser) return
         if (node.isPassword) return
         val path = above + node.className?.toString().orEmpty()
-        node.text?.let { out.add(Seen(it.toString(), path, node.isEditable)) }
-        node.contentDescription?.let { out.add(Seen(it.toString(), path, node.isEditable)) }
-        for (i in 0 until node.childCount) node.getChild(i)?.let { collect(it, path, out, budget) }
+        val box = box(Rect().also(node::getBoundsInScreen))
+        val (width, height) = screen
+        Sketch.what(
+            path.last(), node.isEditable, node.isClickable, node.childCount == 0, node.text?.length ?: 0,
+            !node.contentDescription.isNullOrEmpty(), box, width, height, textLine,
+        )?.let { boxes.add(box.copy(kind = it)) }
+        node.text?.let { out.add(Seen(it.toString(), path, node.isEditable, box)) }
+        // A label that only repeats the text would count every word twice.
+        node.contentDescription?.toString()?.let { if (it != node.text?.toString()) out.add(Seen(it, path, node.isEditable, box)) }
+        for (i in 0 until node.childCount) node.getChild(i)?.let { collect(it, path, out, budget, boxes) }
     }
 
     private fun appLabel(app: String): String = runCatching {
@@ -321,6 +450,7 @@ class MonitorService : AccessibilityService() {
         Handler(Looper.getMainLooper()).postDelayed({ Health.report(context) }, RECHECK_DELAY_MS)
         worker.removeCallbacks(look)
         worker.post {
+            record()
             judge.close()
             imageJudge.close()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) picture?.close()
@@ -342,6 +472,9 @@ class MonitorService : AccessibilityService() {
         private const val MAX_NODES = 3000
         private const val PICTURE_EVERY_MS = 4000L
         private const val LOOK_EVERY_MS = 30_000L
+        private const val WEB_APPS_FRESH_MS = 60_000L
+        private const val ENTRY_OPEN_MS = 30_000L
+        private const val FIRST_LOOK_MS = 1500L
         private const val RECHECK_DELAY_MS = 4000L
         private const val NOTIFICATION_STATUS = 2
     }

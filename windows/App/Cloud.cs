@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using StayAccountable.Engine;
 using System.Text.Json.Nodes;
 
 namespace StayAccountable.Client;
@@ -27,12 +28,17 @@ public record FirebaseConfig(string ProjectId, string ApiKey, string AuthUrl, st
 public record Session(string Uid, string Email, string RefreshToken);
 
 /// <summary>One record under users/{uid}/events. The id is chosen here so a resend cannot duplicate it.</summary>
-public record Event(string Id, string Kind, string DeviceId, long At, string? Status, string? Word, int Severity, string? App)
+public record Event(string Id, string Kind, string DeviceId, long At, string? Status, string? Word, int Severity, string? App, List<Item>? Items = null, string? Sketch = null, string? Spot = null, long? From = null)
 {
     private static string NewId() => Guid.NewGuid().ToString("N");
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    /// <summary>A stretch of time in one program; At is when it ended.</summary>
+    public static Event Usage(string device, AppSession use) =>
+        new(NewId(), "usage", device, use.To, null, null, 0, use.App, From: use.From);
+    public string Collection => Kind == "usage" ? "usage" : "events";
     public static Event StatusChange(string device, string status) => new(NewId(), "status", device, Now(), status, null, 0, null);
-    public static Event Detection(string device, string word, int severity, string app) => new(NewId(), "detection", device, Now(), null, word, severity, app);
+    public static Event Detection(string device, string word, int severity, string app, List<Item>? items = null, string? sketch = null, string? spot = null) =>
+        new(NewId(), "detection", device, Now(), null, word, severity, app, items, sketch, spot);
 }
 
 /// <summary>Google matched an email account that Firebase will not join by itself: its password proves whose it is.</summary>
@@ -184,6 +190,8 @@ public class Cloud(FirebaseConfig config, Session? session = null)
 
     private static JsonObject Text(string value) => new() { ["stringValue"] = value };
     private static JsonObject Number(long value) => new() { ["integerValue"] = value.ToString() };
+    private static JsonObject List(IEnumerable<JsonObject> values) =>
+        new() { ["arrayValue"] = new JsonObject { ["values"] = new JsonArray(values.ToArray<JsonNode>()) } };
     private static JsonObject Bool(bool value) => new() { ["booleanValue"] = value };
 
     /// <summary>A document write. <paramref name="serverTime"/> names a field the server stamps, which the rules require.</summary>
@@ -208,6 +216,11 @@ public class Cloud(FirebaseConfig config, Session? session = null)
 
     public Task Write(Event e)
     {
+        if (e.From is { } from)
+        {
+            var use = new Dictionary<string, JsonObject> { ["app"] = Text(e.App ?? ""), ["from"] = Number(from), ["to"] = Number(e.At), ["deviceId"] = Text(e.DeviceId) };
+            return Commit(Update($"users/{Uid}/usage/{e.Id}", use, serverTime: "createdAt", mustBeNew: true));
+        }
         var fields = new Dictionary<string, JsonObject> { ["kind"] = Text(e.Kind), ["deviceId"] = Text(e.DeviceId), ["at"] = Number(e.At) };
         if (e.Status != null) fields["status"] = Text(e.Status);
         if (e.Word != null)
@@ -215,6 +228,14 @@ public class Cloud(FirebaseConfig config, Session? session = null)
             fields["word"] = Text(e.Word);
             fields["severity"] = Number(e.Severity);
             fields["app"] = Text(e.App ?? "");
+            if (e.Sketch != null) fields["sketch"] = Text(e.Sketch);
+            if (e.Spot != null) fields["spot"] = Text(e.Spot);
+            if (e.Items != null) fields["items"] = List(e.Items.Select(i =>
+            {
+                var item = new JsonObject { ["word"] = Text(i.Word), ["severity"] = Number(i.Severity), ["count"] = Number(i.Count) };
+                if (i.Spot != null) item["spot"] = Text(i.Spot);
+                return new JsonObject { ["mapValue"] = new JsonObject { ["fields"] = item } };
+            }));
         }
         return Commit(Update($"users/{Uid}/events/{e.Id}", fields, serverTime: "createdAt", mustBeNew: true));
     }

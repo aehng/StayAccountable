@@ -1,0 +1,89 @@
+package com.stayaccountable.engine
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** The worked examples from the scoring options page, option B. */
+class ScreenEntryTest {
+    private fun ScreenEntry.word(word: String, severity: Int, label: String? = null, count: Int = 1, listed: Int = severity) =
+        add(word, severity, listed, count, label?.let { mapOf<String, Any>("context" to it) } ?: emptyMap())
+
+    @Test
+    fun `a shop page adds half the second and a quarter of the third`() {
+        val entry = ScreenEntry().apply { word("bikini", 2); word("lingerie", 6); picture(5, 0.5) }
+        assertEquals(9, entry.severity)
+    }
+
+    @Test
+    fun `a medical page repeating a harmless word stays low`() {
+        val entry = ScreenEntry().apply { word("sex", 3, "harmless", count = 40, listed = 7) }
+        assertEquals(3, entry.severity)
+    }
+
+    @Test
+    fun `a swimsuit page is medium`() {
+        assertEquals(6, ScreenEntry().apply { word("swimsuit", 2); picture(5, 0.4) }.severity)
+    }
+
+    @Test
+    fun `an explicit page tops out at ten`() {
+        assertEquals(10, ScreenEntry().apply { word("sex", 8, "likely"); picture(9, 0.95) }.severity)
+    }
+
+    @Test
+    fun `one misread word stays as it was judged`() {
+        assertEquals(8, ScreenEntry().apply { word("sex", 8, "likely") }.severity)
+    }
+
+    @Test
+    fun `items judged harmless add nothing on top of another`() {
+        assertEquals(6, ScreenEntry().apply { word("lingerie", 6); word("sex", 5, "harmless"); word("breast", 3, "harmless") }.severity)
+    }
+
+    @Test
+    fun `low words alone never reach high`() {
+        assertEquals(7, ScreenEntry().apply { word("a", 4); word("b", 4); word("c", 4); word("d", 4) }.severity)
+    }
+
+    @Test
+    fun `seeing a word again keeps the most seen at once and adds no points`() {
+        val entry = ScreenEntry().apply { word("lingerie", 6, count = 3); seen("lingerie", 2); seen("lingerie", 5) }
+        assertEquals(6, entry.severity)
+        assertEquals(5, entry.items().single()["count"])
+    }
+
+    @Test
+    fun `the record leads with the strongest word and lists everything`() {
+        val entry = ScreenEntry().apply {
+            add("bikini", 2, 2, 2, mapOf("snippet" to "a bikini here", "context" to "unclear"))
+            add("lingerie", 6, 6, 1, mapOf("snippet" to "our lingerie range", "context" to "unclear"))
+            picture(5, 0.5)
+        }
+        val fields = entry.fields()
+        assertEquals("lingerie", fields["word"])
+        assertEquals("our lingerie range", fields["snippet"])
+        assertEquals("unclear", fields["context"])
+        assertEquals(9, fields["severity"])
+        assertEquals(true, fields["picture"])
+        assertEquals(listOf("lingerie", "picture", "bikini"), (fields["items"] as List<*>).map { (it as Map<*, *>)["word"] })
+    }
+
+    @Test
+    fun `a picture alone is recorded as before`() {
+        val fields = ScreenEntry().apply { picture(9, 0.95) }.fields()
+        assertEquals("picture", fields["word"])
+        assertEquals("picture", fields["context"])
+        assertEquals(0.95, fields["score"])
+        assertEquals(9, fields["severity"])
+        assertEquals(null, fields["items"])
+    }
+
+    @Test
+    fun `counting finds every time a word is there`() {
+        val matcher = Matcher(listOf(Word("lingerie", 6), Word("bikini", 2)))
+        assertEquals(
+            mapOf("lingerie" to 3, "bikini" to 1),
+            matcher.count("Lingerie, lingerie and l1ngerie. Bikini.").map { it.key.word to it.value }.toMap(),
+        )
+    }
+}

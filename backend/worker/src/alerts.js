@@ -36,7 +36,7 @@ const severityName = (severity) => (severity >= 8 ? 'High' : severity >= 5 ? 'Me
 
 /** Never names the word: the partner reveals it in the app if they want to. */
 export const detectionAlert = (event, person, deviceName) => ({
-  title: `${person}: ${event.context === 'picture' ? 'revealing or explicit picture flagged' : 'flagged word recorded'}`,
+  title: `${person}: ${event.context === 'picture' ? 'revealing or explicit picture flagged' : event.picture ? 'flagged words and a picture recorded' : 'flagged word recorded'}`,
   body: `${severityName(event.severity)} severity, in ${event.app || 'an app'}${deviceName ? ` on ${deviceName}` : ''}. Open StayAccountable to review.`,
 });
 

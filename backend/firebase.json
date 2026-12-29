@@ -4,7 +4,7 @@
     "public": "web",
     "predeploy": "node copy-words.js",
     "ignore": ["package.json"],
-    "headers": [{ "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }]
+    "headers": [{ "source": "**", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }]
   },
   "emulators": {
     "auth": { "port": 9099 },

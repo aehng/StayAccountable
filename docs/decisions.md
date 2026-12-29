@@ -36,7 +36,7 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 - A push sent with the service account reached a phone, but the full path (a stopped phone to the partner's notification) has not been tried on the live project.
 - A partner who only uses Windows gets no notifications.
 - Android reboot and true offline behaviour have not been tested. Nothing has been tested on a real phone since the rewrite.
-- The Windows tray window has not been tried by hand, and it has no installer.
+- The Windows tray window has not been tried by hand, and it has no installer. It records time in each program, not counting the lock screen or 10 minutes with no key or mouse.
 - Desktop sign-in may be refused if the Firebase API key is restricted to Android.
 - Anyone signed in as the monitored person can post false "healthy" check-ins with their own tools. Guarding against that needs device attestation.
 - No privacy policy yet, and Google Play's rules on partner monitoring are unresolved, so distribute by direct install.
@@ -53,3 +53,9 @@ The program opens our own page, `desktop.html`, which signs in with Google and p
 ## Several devices on one account
 
 Each device has its own Missing spells and its own alert cooldown: activity on one never ends another's spell or swallows its alert. Alerts and the partner's screens name the device once there is more than one.
+
+## One entry per screen (2026-12-28)
+
+What is found on a screen is recorded as one entry: the strongest item, plus half the second and a quarter of the third, up to 10. Repeats add nothing, items judged harmless add nothing unless they are the strongest, and words and pictures are scored together. The entry stays open 30 seconds from the first find, so alerts are that much later.
+
+Each entry also keeps a sketch of the screen at the first find, on Android and Windows: up to 100 blocks (64 across, 128 down), each saying what it was (text with its lines, picture, button, field or card) and nothing of what it held, plus where the flagged words sat. At most about 500 bytes, no picture. A screen read from a picture (Samsung Internet) sketches only the text it read, games and video give nothing, and a page still loading is sketched as far as it had got. Muse and Claude chose this over grey boxes and over a blurred screenshot.

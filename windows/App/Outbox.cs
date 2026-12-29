@@ -42,7 +42,7 @@ public class Outbox
                 catch (CloudException e) when (e.Code is HttpStatusCode.Conflict or HttpStatusCode.Forbidden)
                 {
                     // Refused because it is already there: it was sent before. Anything else is kept.
-                    if (await cloud.Get($"users/{cloud.Uid}/events/{next.Id}") == null) return;
+                    if (await cloud.Get($"users/{cloud.Uid}/{next.Collection}/{next.Id}") == null) return;
                 }
                 catch (Exception e) when (e is HttpRequestException or TaskCanceledException or CloudException) { return; }
                 lock (gate) { pending.Remove(next); Save(); }

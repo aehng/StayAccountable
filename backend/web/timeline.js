@@ -3,6 +3,15 @@ const BREAKS = new Set(['paused', 'access_lost', 'signed_out', 'service_stopped'
   'interrupted', 'reinstalled', 'phone_off', 'no_check_in', 'watch_only']);
 const BACK = new Set(['monitoring', 'ok', 'checking_in', 'removed']);
 
+/** Time in each app from `since` on, longest first. Same as engine/.../AppTotals.kt. */
+export function appTotals(uses, since) {
+  const totals = new Map();
+  for (const { app, from, to } of uses) {
+    if (to > since) totals.set(app, (totals.get(app) ?? 0) + to - Math.max(from, since));
+  }
+  return [...totals].sort((a, b) => b[1] - a[1]);
+}
+
 /** Spells without monitoring. `end` is null while one is still going on. */
 export function breaks(moments) {
   // Each device has its own spells: activity on one says nothing about another.

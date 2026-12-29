@@ -65,6 +65,12 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private static readonly TimeSpan CheckInEvery = TimeSpan.FromMinutes(5);
     private readonly Outbox outbox = new(store.OutboxFile);
     private readonly RepeatFilter repeats = new();
+    private readonly AppSessions sessions = new();
+    // With no key or mouse for this long, time in the program in front stops counting.
+    private static readonly TimeSpan Away = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan EntryOpen = TimeSpan.FromSeconds(30);
+    // What has been found in the program in front, waiting a short while for the rest of it.
+    private (string App, ScreenEntry Entry, DateTime Since)? open;
     private DateTime lastCheckIn;
     private Matcher matcher = new(words);
 
@@ -80,6 +86,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
             try
             {
                 Scan();
+                if (open is { } due && DateTime.UtcNow - due.Since >= EntryOpen) Record();
                 if (DateTime.UtcNow - lastCheckIn > CheckInEvery)
                 {
                     await CheckIn(State);
@@ -96,15 +103,61 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private void Scan()
     {
         var window = GetForegroundWindow();
-        if (window == IntPtr.Zero) return;
+        if (window == IntPtr.Zero) { StopUsing(); return; }
         GetWindowThreadProcessId(window, out var process);
         if (process == Environment.ProcessId) return;
         var app = AppName(process);
-        foreach (var word in matcher.Match(ScreenReader.Read(window)))
+        // The lock screen and a computer nobody is at are not time spent in a program.
+        if (app == "LockApp" || Idle() > Away) StopUsing();
+        else Use(sessions.Seen(app, Now()));
+        var shown = ScreenReader.Look(window);
+        var found = matcher.Count(shown.Text);
+        // Every word is noted, so that the same ones do not start another entry for a minute.
+        var fresh = found.Keys.Count(w => repeats.Allow(w.Text, app)) > 0;
+        if (open is { } previous && previous.App != app) Record();
+        // Words are placed on the sketch only when it is first drawn; later the window may have scrolled.
+        var first = open == null && fresh;
+        if (first) open = (app, new ScreenEntry { Sketch = shown.Sketch }, DateTime.UtcNow);
+        if (open is not { } current || current.App != app) return;
+        foreach (var (word, times) in found)
         {
-            if (!repeats.Allow(word.Text, app)) continue;
-            outbox.Add(Event.Detection(store.DeviceId, word.Text, word.Severity, app));
+            if (current.Entry.Has(word.Text)) current.Entry.Seen(word.Text, times);
+            else current.Entry.Add(word.Text, word.Severity, times, first ? shown.Spot(word.Text) : null);
         }
+    }
+
+    private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    private void Use(AppSession? ended)
+    {
+        if (ended != null) outbox.Add(Event.Usage(store.DeviceId, ended));
+    }
+
+    private void StopUsing() => Use(sessions.Stop(Now()));
+
+    private static TimeSpan Idle()
+    {
+        var last = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        return GetLastInputInfo(ref last) ? TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - last.Time)) : TimeSpan.Zero;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput
+    {
+        public uint Size;
+        public uint Time;
+    }
+
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput input);
+
+    /// <summary>Writes the open entry, if there is one.</summary>
+    private void Record()
+    {
+        if (open is not { } done) return;
+        open = null;
+        var items = done.Entry.Items;
+        outbox.Add(Event.Detection(store.DeviceId, done.Entry.Lead, done.Entry.Severity, done.App,
+            items.Count > 1 || items[0].Count > 1 ? items : null, done.Entry.Sketch, items[0].Spot));
     }
 
     private static string AppName(uint process)
@@ -132,6 +185,9 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     /// <summary>Records a change of state and sends it straight away if possible.</summary>
     public async Task Report(string status)
     {
+        // Anything still open is written first: stopping or signing out must not lose it.
+        Record();
+        if (status != "monitoring") StopUsing();
         outbox.Add(Event.StatusChange(store.DeviceId, status));
         // The device document first: alerts use its name.
         await CheckIn(status == "monitoring" ? "ok" : status);
@@ -139,7 +195,11 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     }
 
     /// <summary>Sleep and shutdown are expected quiet, so the server is told not to raise an alarm.</summary>
-    public Task GoingToSleep() => CheckIn("shut_down");
+    public Task GoingToSleep()
+    {
+        StopUsing();
+        return CheckIn("shut_down");
+    }
 
     public Task WokeUp() => CheckIn(State);
 
