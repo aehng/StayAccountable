@@ -9,11 +9,22 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>StayAccountable</AssemblyName>
     <RootNamespace>StayAccountable.Client</RootNamespace>
+    <!-- Window positions in real pixels, so a picture of a window covers that window. -->
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine/Engine.csproj" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.22.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <None Include="../../spec/wordlists/default.csv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../app/google-services.json" Condition="Exists('../../app/google-services.json')" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- The phone's two models. The Android build fetches the context model and checks it (app/build.gradle.kts). -->
+  <ItemGroup>
+    <None Include="../../app/src/main/assets/image.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../app/build/context-model/context.onnx;../../app/build/context-model/context-vocab.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="NeedContextModel" BeforeTargets="Build" Condition="!Exists('../../app/build/context-model/context.onnx')">
+    <Error Text="The context model is missing. Run: gradlew :app:fetchModel" />
+  </Target>
 </Project>

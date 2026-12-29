@@ -5,10 +5,17 @@ using StayAccountable.Engine;
 
 namespace StayAccountable.Client;
 
+/// <summary>One stretch of a window's text and the kinds of thing it sat in.</summary>
+public record Piece(string Text, string[] Path, bool Editable);
+
 /// <summary>What a window showed: its text, and where things sat in it, measured from its own corner.</summary>
-public class Shown(string text, int width, int height, List<Box> blocks, Func<string, Box?> find)
+public class Shown(string text, int width, int height, List<Box> blocks, Func<string, Box?> find, List<Piece> pieces, bool isPrivate = false)
 {
     public string Text => text;
+    public IReadOnlyList<Piece> Pieces => pieces;
+
+    /// <summary>A bank, a password site or our own website: nothing is read and no picture is taken.</summary>
+    public bool Private => isPrivate;
     public string? Sketch => Engine.Sketch.Encode(blocks, width, height);
 
     /// <summary>Where a word sat, if it can be told.</summary>
@@ -61,6 +68,7 @@ public static class ScreenReader
         var blocks = new List<Box>();
         var named = new List<(string Text, Box Box)>();
         var documents = new List<TextPatternRange>();
+        var pieces = new List<Piece>();
         var frame = System.Windows.Rect.Empty;
         Box Place(System.Windows.Rect r) =>
             new((int)(r.Left - frame.Left), (int)(r.Top - frame.Top), (int)(r.Right - frame.Left), (int)(r.Bottom - frame.Top));
@@ -77,27 +85,37 @@ public static class ScreenReader
         using (cache.Activate())
         {
             var walker = TreeWalker.ControlViewWalker;
-            var queue = new Queue<AutomationElement>();
-            queue.Enqueue(AutomationElement.FromHandle(window).GetUpdatedCache(cache));
+            var queue = new Queue<(AutomationElement Element, string[] Path, bool Editable)>();
+            queue.Enqueue((AutomationElement.FromHandle(window).GetUpdatedCache(cache), [], false));
             for (var seen = 0; queue.Count > 0 && seen < MaxElements; seen++)
             {
-                var element = queue.Dequeue();
+                var (element, above, typedAbove) = queue.Dequeue();
                 try
                 {
                     if (element.Cached.IsOffscreen) continue;
                     if (element.Cached.IsPassword) continue;
                     var bounds = element.Cached.BoundingRectangle;
                     if (seen == 0) frame = bounds;
-                    // A browser's page says where it came from. Ours is passed over, wherever it is shown.
+                    // A browser's page says where it came from. Ours and a bank's are left alone altogether.
                     if (element.Cached.ControlType == ControlType.Document && element.TryGetCachedPattern(ValuePattern.Pattern, out var page)
-                        && OurSite(((ValuePattern)page).Cached.Value)) continue;
-                    text.AppendLine(element.Cached.Name);
+                        && ((ValuePattern)page).Cached.Value is var address && (OurSite(address) || Skips.Site(address)))
+                        return new Shown("", 0, 0, [], _ => null, [], isPrivate: true);
+                    var type = element.Cached.ControlType.ProgrammaticName.Split('.')[^1];
+                    string[] path = [.. above, type];
+                    var editable = typedAbove || type == "Edit";
+                    void Keep(string said)
+                    {
+                        if (string.IsNullOrWhiteSpace(said)) return;
+                        text.AppendLine(said);
+                        pieces.Add(new Piece(said, path, editable));
+                    }
+                    Keep(element.Cached.Name);
                     if (element.TryGetCachedPattern(TextPattern.Pattern, out var t))
                     {
                         // Only the part on screen, not a whole long document.
                         foreach (var range in ((TextPattern)t).GetVisibleRanges())
                         {
-                            text.AppendLine(range.GetText(MaxDocumentChars));
+                            Keep(range.GetText(MaxDocumentChars));
                             documents.Add(range);
                             // One rectangle for each line on screen.
                             if (!frame.IsEmpty) blocks.AddRange(range.GetBoundingRectangles().Select(r => Place(r) with { Kind = 2 }));
@@ -107,10 +125,10 @@ public static class ScreenReader
                         continue;
                     }
                     var value = element.TryGetCachedPattern(ValuePattern.Pattern, out var v) ? ((ValuePattern)v).Cached.Value : null;
-                    if (value != null) text.AppendLine(value);
+                    if (value != null && value != element.Cached.Name) Keep(value);
                     var children = 0;
                     for (var child = walker.GetFirstChild(element, cache); child != null; child = walker.GetNextSibling(child, cache), children++)
-                        queue.Enqueue(child);
+                        queue.Enqueue((child, path, editable));
                     if (seen > 0) Draw(element, bounds, children == 0, element.Cached.Name.Length);
                     if (seen > 0 && children == 0 && !frame.IsEmpty && !bounds.IsEmpty)
                     {
@@ -140,6 +158,6 @@ public static class ScreenReader
             }
             return null;
         }
-        return new Shown(text.ToString(), frame.IsEmpty ? 0 : (int)frame.Width, frame.IsEmpty ? 0 : (int)frame.Height, blocks, Find);
+        return new Shown(text.ToString(), frame.IsEmpty ? 0 : (int)frame.Width, frame.IsEmpty ? 0 : (int)frame.Height, blocks, Find, pieces);
     }
 }

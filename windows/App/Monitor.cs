@@ -58,7 +58,7 @@ public class Store(string folder)
     }
 }
 
-/// <summary>Reads the window in front, records listed words and checks in with the backend.</summary>
+/// <summary>Reads and pictures the window in front, records what it finds and checks in with the backend.</summary>
 public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
 {
     private static readonly TimeSpan ScanEvery = TimeSpan.FromSeconds(2);
@@ -73,6 +73,13 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private (string App, ScreenEntry Entry, DateTime Since)? open;
     private DateTime lastCheckIn;
     private Matcher matcher = new(words);
+    private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(30);
+    private readonly Judge judge = new(AppContext.BaseDirectory);
+    private readonly ImageJudge imageJudge = new(AppContext.BaseDirectory);
+    private readonly RepeatFilter pictureRepeats = new(windowMs: 5 * 60_000);
+    private Sensitivity sensitivity = Sensitivity.High;
+    private DateTime lastLook;
+    private int lastPicture;
 
 
     public string State => "ok";
@@ -85,7 +92,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         {
             try
             {
-                Scan();
+                Scan(GetForegroundWindow());
                 if (open is { } due && DateTime.UtcNow - due.Since >= EntryOpen) Record();
                 if (DateTime.UtcNow - lastCheckIn > CheckInEvery)
                 {
@@ -100,9 +107,9 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         }
     }
 
-    private void Scan()
+    /// <summary>One look at a window, normally the one in front.</summary>
+    public void Scan(IntPtr window)
     {
-        var window = GetForegroundWindow();
         if (window == IntPtr.Zero) { StopUsing(); return; }
         GetWindowThreadProcessId(window, out var process);
         if (process == Environment.ProcessId) return;
@@ -110,7 +117,10 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         // The lock screen and a computer nobody is at are not time spent in a program.
         if (app == "LockApp" || Idle() > Away) StopUsing();
         else Use(sessions.Seen(app, Now()));
+        // The lock screen, password managers and the like are neither read nor pictured.
+        if (app == "LockApp" || Skips.Program(app)) return;
         var shown = ScreenReader.Look(window);
+        if (shown.Private) return;
         var found = matcher.Count(shown.Text);
         // Every word is noted, so that the same ones do not start another entry for a minute.
         var fresh = found.Keys.Count(w => repeats.Allow(w.Text, app)) > 0;
@@ -118,12 +128,54 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         // Words are placed on the sketch only when it is first drawn; later the window may have scrolled.
         var first = open == null && fresh;
         if (first) open = (app, new ScreenEntry { Sketch = shown.Sketch }, DateTime.UtcNow);
-        if (open is not { } current || current.App != app) return;
-        foreach (var (word, times) in found)
+        if (open is { } current && current.App == app)
         {
-            if (current.Entry.Has(word.Text)) current.Entry.Seen(word.Text, times);
-            else current.Entry.Add(word.Text, word.Severity, times, first ? shown.Spot(word.Text) : null);
+            foreach (var (word, times) in found)
+            {
+                if (current.Entry.Has(word.Text)) current.Entry.Seen(word.Text, times);
+                else Add(current.Entry, word, times, shown, first);
+            }
         }
+        if (first || DateTime.UtcNow - lastLook >= LookEvery) Look(window, app, shown);
+    }
+
+    /// <summary>A new word, with the words around it and what the model makes of them.</summary>
+    private void Add(ScreenEntry entry, Word word, int times, Shown shown, bool place)
+    {
+        var spot = place ? shown.Spot(word.Text) : null;
+        foreach (var piece in shown.Pieces)
+        {
+            if (Excerpt.Around(matcher, word.Text, piece.Text) is not { } excerpt) continue;
+            var judged = judge.Of(excerpt);
+            entry.Add(word.Text, Severity.InContext(word.Severity, judged?.Label), times, spot, excerpt,
+                Trail.Of(piece.Path, piece.Editable), judged?.Label, judged?.Score, word.Severity);
+            return;
+        }
+        entry.Add(word.Text, word.Severity, times, spot, listed: word.Severity);
+    }
+
+    /// <summary>Checks a picture of the window for explicit images. The picture is dropped as soon as it is scored.</summary>
+    private void Look(IntPtr window, string app, Shown shown)
+    {
+        lastLook = DateTime.UtcNow;
+        using var picture = Capture.Window(window);
+        // Another window may have come in front while this one was being read.
+        if (picture == null || GetForegroundWindow() != window) return;
+        // With nobody at the computer, a screen that has not changed is not flagged again. A playing video has.
+        var print = Capture.Print(picture);
+        if (print == lastPicture && Idle() > Away) return;
+        lastPicture = print;
+        if (imageJudge.Score(picture) is not { } score || ImageCheck.Severity(score, sensitivity) is not { } severity) return;
+        var current = open is { } o && o.App == app ? o.Entry : null;
+        // Alone, a picture starts an entry only now and then. Kept apart by severity, so a faint match
+        // does not hide a sure one that follows it.
+        if (current == null)
+        {
+            if (!pictureRepeats.Allow($"picture{severity}", app)) return;
+            current = new ScreenEntry { Sketch = shown.Sketch };
+            open = (app, current, DateTime.UtcNow);
+        }
+        current.Picture(severity, score);
     }
 
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -155,9 +207,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     {
         if (open is not { } done) return;
         open = null;
-        var items = done.Entry.Items;
-        outbox.Add(Event.Detection(store.DeviceId, done.Entry.Lead, done.Entry.Severity, done.App,
-            items.Count > 1 || items[0].Count > 1 ? items : null, done.Entry.Sketch, items[0].Spot));
+        outbox.Add(Event.Detection(store.DeviceId, done.App, done.Entry));
     }
 
     private static string AppName(uint process)
@@ -178,7 +228,11 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
 
     private async Task FollowWeights()
     {
-        try { matcher = new Matcher(WordList.Apply(words, await cloud.Words())); }
+        try
+        {
+            matcher = new Matcher(WordList.Apply(words, await cloud.Words()));
+            sensitivity = ImageCheck.Level(await cloud.PictureLevel());
+        }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or CloudException) { Debug.WriteLine(e); }
     }
 

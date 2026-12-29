@@ -6,6 +6,9 @@
 - .NET 8 SDK for the Windows app
 - Node 22 or newer for the backend
 
+The Windows app carries the phone's two models. The context model is fetched by the Android build, so run
+`./gradlew :app:fetchModel` once before building `windows/`.
+
 ## Tests
 ```
 ./gradlew :engine:test

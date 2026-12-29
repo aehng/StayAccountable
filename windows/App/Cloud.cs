@@ -37,8 +37,8 @@ public record Event(string Id, string Kind, string DeviceId, long At, string? St
         new(NewId(), "usage", device, use.To, null, null, 0, use.App, From: use.From);
     public string Collection => Kind == "usage" ? "usage" : "events";
     public static Event StatusChange(string device, string status) => new(NewId(), "status", device, Now(), status, null, 0, null);
-    public static Event Detection(string device, string word, int severity, string app, List<Item>? items = null, string? sketch = null, string? spot = null) =>
-        new(NewId(), "detection", device, Now(), null, word, severity, app, items, sketch, spot);
+    public static Event Detection(string device, string app, ScreenEntry entry) =>
+        new(NewId(), "detection", device, Now(), null, entry.Lead, entry.Severity, app, entry.Items, entry.Sketch);
 }
 
 /// <summary>Google matched an email account that Firebase will not join by itself: its password proves whose it is.</summary>
@@ -153,6 +153,10 @@ public class Cloud(FirebaseConfig config, Session? session = null)
         return weights;
     }
 
+    /** How sensitively a partner wants pictures checked, or null if unset. */
+    public async Task<string?> PictureLevel() =>
+        (string?)(await Get($"users/{Uid}/settings/pictures"))?["fields"]?["level"]?["stringValue"];
+
     private void Remember(string token, string lifetime)
     {
         idToken = token;
@@ -192,6 +196,24 @@ public class Cloud(FirebaseConfig config, Session? session = null)
     private static JsonObject Number(long value) => new() { ["integerValue"] = value.ToString() };
     private static JsonObject List(IEnumerable<JsonObject> values) =>
         new() { ["arrayValue"] = new JsonObject { ["values"] = new JsonArray(values.ToArray<JsonNode>()) } };
+    private static JsonObject Real(double value) => new() { ["doubleValue"] = value };
+    private static JsonObject Map(Dictionary<string, JsonObject> values)
+    {
+        var fields = new JsonObject();
+        foreach (var (key, value) in values) fields[key] = value;
+        return new JsonObject { ["mapValue"] = new JsonObject { ["fields"] = fields } };
+    }
+
+    /// <summary>What is known about one item beyond its word and level.</summary>
+    private static void Detail(Dictionary<string, JsonObject> into, Item item)
+    {
+        if (item.Snippet != null) into["snippet"] = Text(item.Snippet);
+        if (item.Where != null) into["where"] = Text(item.Where);
+        if (item.Context != null) into["context"] = Text(item.Context);
+        if (item.Score is { } score) into["score"] = Real(score);
+        if (item.Spot != null) into["spot"] = Text(item.Spot);
+    }
+
     private static JsonObject Bool(bool value) => new() { ["booleanValue"] = value };
 
     /// <summary>A document write. <paramref name="serverTime"/> names a field the server stamps, which the rules require.</summary>
@@ -230,12 +252,22 @@ public class Cloud(FirebaseConfig config, Session? session = null)
             fields["app"] = Text(e.App ?? "");
             if (e.Sketch != null) fields["sketch"] = Text(e.Sketch);
             if (e.Spot != null) fields["spot"] = Text(e.Spot);
-            if (e.Items != null) fields["items"] = List(e.Items.Select(i =>
+            // Led by the strongest word, so a reader that knows nothing of lists still shows it.
+            var items = e.Items ?? [];
+            if (items.FirstOrDefault(i => i.Word == e.Word) is { } lead)
             {
-                var item = new JsonObject { ["word"] = Text(i.Word), ["severity"] = Number(i.Severity), ["count"] = Number(i.Count) };
-                if (i.Spot != null) item["spot"] = Text(i.Spot);
-                return new JsonObject { ["mapValue"] = new JsonObject { ["fields"] = item } };
-            }));
+                Detail(fields, lead);
+                var picture = lead.Word == ScreenEntry.PictureWord;
+                if (items.Count > 1 || (!picture && lead.Count > 1)) fields["items"] = List(items.Select(i =>
+                {
+                    var item = new Dictionary<string, JsonObject> { ["word"] = Text(i.Word), ["severity"] = Number(i.Severity), ["count"] = Number(i.Count) };
+                    Detail(item, i);
+                    if (i.Listed is { } level && level != i.Severity) item["listed"] = Number(level);
+                    return Map(item);
+                }));
+                if (!picture && items.Any(i => i.Word == ScreenEntry.PictureWord)) fields["picture"] = Bool(true);
+                if (items.Count == 1 && lead.Listed is { } listed && listed != lead.Severity) fields["listed"] = Number(listed);
+            }
         }
         return Commit(Update($"users/{Uid}/events/{e.Id}", fields, serverTime: "createdAt", mustBeNew: true));
     }
