@@ -407,7 +407,7 @@ function flagScreen(data, id) {
       fine,
     ];
   }
-  const moved = event.listed != null && event.listed !== event.severity;
+  const moved = event.listed != null && severityTag(event.listed)[1] !== tag[1];
   const shown = state.revealed === id;
   return [
     h('h1', {}, `${tag[1]} ${what(event)} in ${event.app}`),
