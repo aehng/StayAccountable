@@ -65,6 +65,9 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private static readonly TimeSpan CheckInEvery = TimeSpan.FromMinutes(5);
     private readonly Outbox outbox = new(store.OutboxFile);
     private readonly RepeatFilter repeats = new();
+    private readonly AppSessions sessions = new();
+    // With no key or mouse for this long, time in the program in front stops counting.
+    private static readonly TimeSpan Away = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan EntryOpen = TimeSpan.FromSeconds(30);
     // What has been found in the program in front, waiting a short while for the rest of it.
     private (string App, ScreenEntry Entry, DateTime Since)? open;
@@ -100,10 +103,13 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private void Scan()
     {
         var window = GetForegroundWindow();
-        if (window == IntPtr.Zero) return;
+        if (window == IntPtr.Zero) { StopUsing(); return; }
         GetWindowThreadProcessId(window, out var process);
         if (process == Environment.ProcessId) return;
         var app = AppName(process);
+        // The lock screen and a computer nobody is at are not time spent in a program.
+        if (app == "LockApp" || Idle() > Away) StopUsing();
+        else Use(sessions.Seen(app, Now()));
         var shown = ScreenReader.Look(window);
         var found = matcher.Count(shown.Text);
         // Every word is noted, so that the same ones do not start another entry for a minute.
@@ -119,6 +125,30 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
             else current.Entry.Add(word.Text, word.Severity, times, first ? shown.Spot(word.Text) : null);
         }
     }
+
+    private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    private void Use(AppSession? ended)
+    {
+        if (ended != null) outbox.Add(Event.Usage(store.DeviceId, ended));
+    }
+
+    private void StopUsing() => Use(sessions.Stop(Now()));
+
+    private static TimeSpan Idle()
+    {
+        var last = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        return GetLastInputInfo(ref last) ? TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - last.Time)) : TimeSpan.Zero;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput
+    {
+        public uint Size;
+        public uint Time;
+    }
+
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput input);
 
     /// <summary>Writes the open entry, if there is one.</summary>
     private void Record()
@@ -157,6 +187,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     {
         // Anything still open is written first: stopping or signing out must not lose it.
         Record();
+        if (status != "monitoring") StopUsing();
         outbox.Add(Event.StatusChange(store.DeviceId, status));
         // The device document first: alerts use its name.
         await CheckIn(status == "monitoring" ? "ok" : status);
@@ -164,7 +195,11 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     }
 
     /// <summary>Sleep and shutdown are expected quiet, so the server is told not to raise an alarm.</summary>
-    public Task GoingToSleep() => CheckIn("shut_down");
+    public Task GoingToSleep()
+    {
+        StopUsing();
+        return CheckIn("shut_down");
+    }
 
     public Task WokeUp() => CheckIn(State);
 

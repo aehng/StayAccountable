@@ -196,6 +196,23 @@ public class ClientTests
     }
 
     [Fact]
+    public async Task TimeInAProgramIsRecordedOnceWherePartnersLookForIt()
+    {
+        var cloud = await SignedIn();
+        var file = TempFile();
+        var outbox = new Outbox(file);
+        outbox.Add(Event.Usage("d1", new StayAccountable.Engine.AppSession("notepad", 1_000, 61_000)));
+        var copy = File.ReadAllText(file);
+        await outbox.Flush(cloud);
+        File.WriteAllText(file, copy);
+        var again = new Outbox(file);
+        await again.Flush(cloud);
+        Assert.Equal(0, again.Count);
+        var usage = (await cloud.Get($"users/{cloud.Uid}/usage"))!["documents"]!.AsArray();
+        Assert.Equal("1000", (string?)Assert.Single(usage)!["fields"]!["from"]!["integerValue"]);
+    }
+
+    [Fact]
     public void ConfigReadsTheAndroidFirebaseFile()
     {
         var json = """{"project_info":{"project_id":"p1"},"client":[{"api_key":[{"current_key":"k1"}]}]}""";
