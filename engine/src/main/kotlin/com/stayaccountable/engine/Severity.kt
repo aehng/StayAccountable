@@ -23,7 +23,15 @@ object Severity {
     fun isHealthPage(screen: String) =
         HEALTH_WORDS.findAll(screen).map { it.value.lowercase().removeSuffix("s") }.distinct().take(2).count() == 2
 
-    fun inContext(severity: Int, label: String?): Int = when {
+    private val AFFECTION = setOf("kiss", "flirt", "romance")
+    private val STORY = Regex("\\b(cartoons?|animated|animation|children['’]s|fairy ?tales?|puppets?|disney|pixar)\\b", RegexOption.IGNORE_CASE)
+
+    /**
+     * [around] is the words around the match. The context model calls a kiss in a cartoon or a children's
+     * story explicit, so there "likely" does not raise the everyday words.
+     */
+    fun inContext(severity: Int, label: String?, word: String = "", around: String = ""): Int = when {
+        label == "likely" && word in AFFECTION && STORY.containsMatchIn(around) -> severity
         label == "likely" -> maxOf(severity, HIGH)
         label != "harmless" -> severity
         severity >= 8 -> 5

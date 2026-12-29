@@ -163,8 +163,16 @@ public static class Severity
     public static bool IsHealthPage(string screen) =>
         HealthWords.Matches(screen).Select(m => m.Value.ToLowerInvariant().TrimEnd('s')).Distinct().Take(2).Count() == 2;
 
-    public static int InContext(int severity, string? label) => label switch
+    private static readonly HashSet<string> Affection = new() { "kiss", "flirt", "romance" };
+
+    private static readonly System.Text.RegularExpressions.Regex Story = new(
+        @"\b(cartoons?|animated|animation|children['’]s|fairy ?tales?|puppets?|disney|pixar)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /** The model calls a kiss in a cartoon or a children's story explicit, so there "likely" does not raise the everyday words. */
+    public static int InContext(int severity, string? label, string word = "", string around = "") => label switch
     {
+        "likely" when Affection.Contains(word) && Story.IsMatch(around) => severity,
         "likely" => Math.Max(severity, 8),
         "harmless" => severity >= 8 ? 5 : severity >= 5 ? 3 : severity,
         _ => severity,

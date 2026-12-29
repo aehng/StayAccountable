@@ -76,6 +76,14 @@ public class VisitTests
 
 public class HealthPageTests
 {
+    [Fact]
+    public void AKissInACartoonIsNotRaisedButElsewhereItIs()
+    {
+        Assert.Equal(2, Severity.InContext(2, "likely", "kiss", "cartoon swans flirt and kiss"));
+        Assert.Equal(8, Severity.InContext(2, "likely", "kiss", "hot girls kiss and grind"));
+        Assert.Equal(8, Severity.InContext(2, "likely", "bikini", "cartoon bikini"));
+    }
+
     private const string Anatomy = "Anatomy of the penis and testicles - symptoms and treatment";
     private const string Explicit = "she sucked on her nipples while he stroked his penis";
 
