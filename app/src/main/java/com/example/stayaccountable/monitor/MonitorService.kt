@@ -52,6 +52,8 @@ class MonitorService : AccessibilityService() {
     private lateinit var baseWords: List<Word>
     @Volatile private lateinit var matcher: Matcher
     private var weights: ListenerRegistration? = null
+    private var pictureLevel: ListenerRegistration? = null
+    @Volatile private var sensitivePictures = true
     private val repeats = RepeatFilter()
     private val judge by lazy { Judge(applicationContext) }
     private val sessions = AppSessions()
@@ -162,17 +164,21 @@ class MonitorService : AccessibilityService() {
     private fun lookAtScreen() {
         val reader = picture ?: return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        if (Repo.uid == null || !getSystemService(PowerManager::class.java).isInteractive) return
+        val uid = Repo.uid ?: return
+        if (!getSystemService(PowerManager::class.java).isInteractive) return
+        followApprovals(uid)
         val root = rootInActiveWindow ?: return
         val app = root.packageName?.toString() ?: return
         if (app == packageName || app == SYSTEM_UI) return
         if (Health.watchOnly(this) || skips.skipsApp(app) || onSkippedSite(app, root)) return
         reader.look { screen ->
             val score = imageJudge.score(screen) ?: return@look
-            if (!ImageCheck.explicit(score) || !pictureRepeats.allow("picture", app)) return@look
+            val severity = ImageCheck.severity(score, sensitivePictures) ?: return@look
+            // Kept apart by severity, so a faint match does not hide a sure one that follows it.
+            if (!pictureRepeats.allow("picture$severity", app)) return@look
             // Only that there was one, and where. The picture itself is gone when this returns.
             val detail = mapOf("context" to "picture", "score" to score.toDouble())
-            Repo.recordDetection(this, "picture", PICTURE_SEVERITY, appLabel(app), detail, skips.holding(app, pages.site(app)))
+            Repo.recordDetection(this, "picture", severity, appLabel(app), detail, skips.holding(app, pages.site(app)))
                 ?.addOnFailureListener { Log.w(TAG, "Could not record a picture flag", it) }
         }
     }
@@ -201,12 +207,15 @@ class MonitorService : AccessibilityService() {
         skips = SkipList(emptyList())
         weights?.remove()
         weights = null
+        pictureLevel?.remove()
+        sensitivePictures = true
         matcher = Matcher(baseWords)
         approvalsFor = uid
         approvals = Repo.watchAllowed(uid) { list ->
             skips = SkipList(list.map { SkipRequest(it.id, it.target, it.site, it.approved, it.ended, it.withdrawn) })
         }
         weights = Repo.watchWords(uid) { matcher = Matcher(WordList.apply(baseWords, it)) }
+        pictureLevel = Repo.watchPictureLevel(uid) { sensitivePictures = it }
     }
 
     private fun onSkippedSite(app: String, root: AccessibilityNodeInfo): Boolean {
@@ -332,7 +341,6 @@ class MonitorService : AccessibilityService() {
         private const val MAX_NODES = 3000
         private const val PICTURE_EVERY_MS = 4000L
         private const val LOOK_EVERY_MS = 30_000L
-        private const val PICTURE_SEVERITY = 9
         private const val RECHECK_DELAY_MS = 4000L
         private const val NOTIFICATION_STATUS = 2
     }
