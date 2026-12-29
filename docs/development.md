@@ -58,6 +58,7 @@ Each line is expected label, model label, score and milliseconds. Detection even
 `users/{uid}/held/{id}`: a detection plus `request`. Written instead of an event while that request is waiting. A partner can read it only if the request was declined or withdrawn. The worker deletes it on approval.
 `users/{uid}/words/{word}`: `severity` 0 to 10 (0 is off), `by`, `updatedAt`, written by partners. `users/{uid}/suggestions/{word}`: `severity`, `reason`, `createdAt` from the owner.
 On a detection, `severity` is after context; `listed` is the list's level when it was lowered. Partners may add `fineAt`, `fineBy`.
+A screen with two different health or anatomy words is held at Medium (`Severity.isHealthPage`): anatomy words count 7 at most, unless another word or a picture counts 5 or more. On one website the entry remembers it while scrolling. The Windows app does not use this yet.
 `partners/{partnerUid}.preset`: `strict`, `balanced` (default), `relaxed` or `off`, set by that partner, says when flags alert them (`worker/src/visits.js`). `partners/{partnerUid}.alerts.breaks`: 0 (right away), 1 (daily summary, collected in `digests/` by the worker) or 2 (never), for Missing spells; the `high`, `medium` and `low` keys are only read to treat an old all-never choice as `off`.
 Flags carry `visit`, a random ID shared by screens of one visit, and the worker adds `alerts.{partnerUid}` (`what`, `preset`, `why`). Open visits are in `visits/` (server only).
 `returnCode`: an invite the partner made so the link goes both ways.

@@ -273,9 +273,9 @@ class PersonActivity : PartnerScreen() {
      */
     private fun LinearLayout.formulaCards(event: Event, shown: Boolean) {
         val recorded = event.items.ifEmpty {
-            listOf(Item(event.word, event.severity, 1, "", context = event.context.ifEmpty { null }, listed = event.listed))
+            listOf(Item(event.word, event.severity, 1, "", context = event.context.ifEmpty { null }, listed = event.listed, health = event.health))
         }
-        val parts = recorded.map { Formula.Part(it.severity, it.context) to it }
+        val parts = recorded.map { Formula.Part(it.severity, it.context, it.health) to it }
         val left = parts.toMutableList()
         val made = card()
         made.text("What made up the score: ${event.severity} of 10", bold = true, top = 0)

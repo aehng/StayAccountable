@@ -6,7 +6,7 @@ import { presetOf as workerPresetOf } from '../worker/src/visits.js';
 
 const cases = readFileSync(new URL('../../spec/formula-cases.tsv', import.meta.url), 'utf8').split(/\r?\n/).filter(Boolean).map((line) => {
   const [items, words] = line.split('\t');
-  return [items.split(',').map((i) => ({ severity: parseInt(i, 10), context: i.endsWith('h') ? 'harmless' : undefined })), words];
+  return [items.split(',').map((i) => ({ severity: parseInt(i, 10), context: i.endsWith('h') ? 'harmless' : undefined, health: i.endsWith('m') })), words];
 });
 
 test('the arithmetic shown matches every case', () => {
