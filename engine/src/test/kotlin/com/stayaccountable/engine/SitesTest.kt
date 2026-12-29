@@ -26,6 +26,12 @@ class SitesTest {
         assertTrue(Sites.skip("my.creditunion.org", approved = setOf("creditunion.org")))
     }
 
+    @Test fun `our own website is never read, so looking at a partner's words does not log them`() {
+        assertTrue(Sites.skip("stayaccountable-4830c.web.app"))
+        assertTrue(Sites.skip("stayaccountable-4830c.firebaseapp.com"))
+        assertFalse(Sites.skip("other.web.app"))
+    }
+
     @Test fun `remembers the page while the address bar is out of sight`() {
         val pages = BrowserPages()
         pages.see(chrome, "chase.com", typing = false)
