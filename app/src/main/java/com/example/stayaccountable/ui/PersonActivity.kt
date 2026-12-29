@@ -254,7 +254,7 @@ class PersonActivity : PartnerScreen() {
         formulaCards(event, showWord)
         if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
         else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }
-        muted("At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. No picture is taken.", top = 16, size = 13f)
+        muted("At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent.", top = 16, size = 13f)
     }
 
     private fun LinearLayout.pictureFlag(event: Event, tag: Tag) {

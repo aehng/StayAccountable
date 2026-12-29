@@ -424,7 +424,7 @@ function flagScreen(data, id) {
     ...formulaCards(event, shown),
     shown && sketchCard(event),
     fine,
-    muted('At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. No picture is taken.'),
+    muted('At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent.'),
   ];
 }
 
