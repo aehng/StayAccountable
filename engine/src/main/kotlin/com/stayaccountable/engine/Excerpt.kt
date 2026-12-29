@@ -11,7 +11,15 @@ object Excerpt {
         for (size in 1..LONGEST_PHRASE) {
             for (start in 0..words.size - size) {
                 val hit = words.subList(start, start + size).joinToString(" ")
-                if (matcher.match(hit).any { it.word == word }) return cut(words, start, start + size)
+                if (matcher.match(hit).none { it.word == word }) continue
+                // Not the "cum" of "cum laude": the words around must agree that this one counts.
+                val before = words.subList(maxOf(0, start - LONGEST_PHRASE), start)
+                val after = words.subList(start + size, minOf(words.size, start + size + LONGEST_PHRASE))
+                fun times(part: List<String>) =
+                    matcher.count(part.joinToString(" ")).entries.firstOrNull { it.key.word == word }?.value ?: 0
+                if (times(before + words.subList(start, start + size) + after) > times(before) + times(after)) {
+                    return cut(words, start, start + size)
+                }
             }
         }
         return null

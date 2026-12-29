@@ -79,6 +79,23 @@ class ScreenEntryTest {
     }
 
     @Test
+    fun `a later explicit use outranks a harmless first one`() {
+        val entry = ScreenEntry().apply { word("porn", 5, "harmless", count = 3, listed = 10) }
+        entry.offer("porn", 10, 10, mapOf("context" to "likely"))
+        assertEquals(10, entry.severity)
+        assertEquals(3, entry.items().single()["count"])
+        entry.offer("porn", 5, 10, mapOf("context" to "harmless"))
+        assertEquals(10, entry.severity)
+    }
+
+    @Test
+    fun `an unclear use of a mild word stops it being set aside as harmless`() {
+        val entry = ScreenEntry().apply { word("lingerie", 6); word("kiss", 2, "harmless") }
+        entry.offer("kiss", 2, 2, mapOf("context" to "unclear"))
+        assertEquals(7, entry.severity)
+    }
+
+    @Test
     fun `counting finds every time a word is there`() {
         val matcher = Matcher(listOf(Word("lingerie", 6), Word("bikini", 2)))
         assertEquals(

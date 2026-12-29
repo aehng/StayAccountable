@@ -23,6 +23,12 @@ class ExcerptTest {
         assertEquals("watch p0rn here", around("watch p0rn here", "porn"))
     }
 
+    @Test fun `points at the use that counts, not the one in an everyday name`() {
+        val judged = Matcher(listOf(Word("cum", 9)))
+        val text = "She graduated magna cum laude last May and then " + "x ".repeat(20) + "watch cum now"
+        assert("watch cum now" in Excerpt.around(judged, "cum", text)!!)
+    }
+
     @Test fun `returns nothing when the word is not there`() = assertNull(around("nothing to see"))
 
     @Test fun `removes emails numbers and secrets`() {

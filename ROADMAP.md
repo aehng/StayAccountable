@@ -6,5 +6,6 @@ Later, not being built now:
 
 Next:
 
+- **Stretch the free tier.** Send app use as one record an hour instead of one per visit, so the free plan holds more people. Database reads run out first, at about 20 heavy users (estimate).
 - **Partner alert settings.** Each partner chooses where alerts start and stop: by number of flagged words, by severity, or with a slider. Today they can only pick right away, daily summary or never per level. Which control to build is still open.
 - **Rate High, Medium and Low more accurately**, for single words and for the 30-second screen entry, and fix the false alarms and dropped pushes first. Review and options: https://claude.ai/artifact/14d6K7hFzYZob3q4PnBBkr

@@ -156,13 +156,16 @@ object Repo {
      * [detail] holds the snippet, where it sat and the model's label, when there are any. With [request],
      * the match is held for that waiting skip request instead of shown.
      */
-    fun recordDetection(context: Context, word: String, severity: Int, app: String, detail: Map<String, Any>, request: String?) =
-        record(
-            context,
-            mapOf("kind" to "detection", "word" to word, "severity" to severity, "app" to app) + detail +
-                (request?.let { mapOf("request" to it) } ?: emptyMap()),
-            into = if (request == null) "events" else "held",
-        )
+    fun recordDetection(
+        context: Context, word: String, severity: Int, app: String, detail: Map<String, Any>, request: String?,
+        at: Long = System.currentTimeMillis(),
+    ) = record(
+        context,
+        mapOf("kind" to "detection", "word" to word, "severity" to severity, "app" to app) + detail +
+            (request?.let { mapOf("request" to it) } ?: emptyMap()),
+        into = if (request == null) "events" else "held",
+        at = at,
+    )
 
     fun recordUsage(context: Context, app: String, from: Long, to: Long) =
         me()?.collection("usage")?.add(
@@ -295,11 +298,13 @@ object Repo {
 
     fun recordStatus(context: Context, status: String) = record(context, mapOf("kind" to "status", "status" to status))
 
-    private fun record(context: Context, fields: Map<String, Any>, into: String = "events"): Task<DocumentReference>? =
+    private fun record(
+        context: Context, fields: Map<String, Any>, into: String = "events", at: Long = System.currentTimeMillis(),
+    ): Task<DocumentReference>? =
         me()?.collection(into)?.add(
             fields + mapOf(
                 "deviceId" to deviceId(context),
-                "at" to System.currentTimeMillis(),
+                "at" to at,
                 "createdAt" to FieldValue.serverTimestamp(),
             ),
         )
