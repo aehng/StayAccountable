@@ -73,6 +73,8 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     // What has been found in the program in front, waiting a short while for the rest of it.
     private (string App, string? Site, ScreenEntry Entry, DateTime Since, long At, string Visit)? open;
     private readonly Visits visits = new(store.VisitsFile);
+    // A health or anatomy page has been seen in the open entry.
+    private bool sawHealth;
     private DateTime lastCheckIn;
     private Matcher matcher = new(words);
     private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(30);
@@ -140,10 +142,14 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         if (first) Start(app, shown);
         if (open is { } current && current.App == app && current.Site == shown.Site)
         {
+            // Scrolled down, an article loses its health words; on one website the entry remembers them.
+            var healthScreen = Severity.IsHealthPage(shown.Text);
+            sawHealth |= healthScreen;
+            var health = healthScreen || (shown.Site != null && sawHealth);
             foreach (var (word, times) in found)
             {
                 if (current.Entry.Has(word.Text)) current.Entry.Seen(word.Text, times);
-                else Add(current.Entry, word, times, shown, first);
+                else Add(current.Entry, word, times, shown, first, health);
             }
         }
         if (first || DateTime.UtcNow - lastLook >= LookEvery) Look(window, app, shown);
@@ -153,23 +159,24 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     {
         Record();
         var (entry, at) = (new ScreenEntry { Sketch = shown.Sketch }, Now());
+        sawHealth = false;
         open = (app, shown.Site, entry, DateTime.UtcNow, at, visits.Id(app, shown.Site, at));
         return entry;
     }
 
     /// <summary>A new word, with the words around it and what the model makes of them.</summary>
-    private void Add(ScreenEntry entry, Word word, int times, Shown shown, bool place)
+    private void Add(ScreenEntry entry, Word word, int times, Shown shown, bool place, bool health)
     {
         var spot = place ? shown.Spot(word.Text) : null;
         foreach (var piece in shown.Pieces)
         {
             if (Excerpt.Around(matcher, word.Text, piece.Text) is not { } excerpt) continue;
             var judged = judge.Of(excerpt);
-            entry.Add(word.Text, Severity.InContext(word.Severity, judged?.Label), times, spot, excerpt,
-                Trail.Of(piece.Path, piece.Editable), judged?.Label, judged?.Score, word.Severity);
+            entry.Add(word.Text, Severity.InContext(word.Severity, judged?.Label, word.Text, excerpt), times, spot, excerpt,
+                Trail.Of(piece.Path, piece.Editable), judged?.Label, judged?.Score, word.Severity, health);
             return;
         }
-        entry.Add(word.Text, word.Severity, times, spot, listed: word.Severity);
+        entry.Add(word.Text, word.Severity, times, spot, listed: word.Severity, health: health);
     }
 
     /// <summary>Checks a picture of the window for explicit images. The picture is dropped as soon as it is scored.</summary>

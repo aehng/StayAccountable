@@ -47,6 +47,20 @@ public class ClientTests
     }
 
     [EmulatorFact]
+    public async Task AHealthPageIsRecordedAsHeldAtMedium()
+    {
+        var cloud = await SignedIn();
+        var entry = new ScreenEntry();
+        entry.Add("penis", 8, 1, context: "likely", listed: 8, health: true);
+        var record = Event.Detection("d1", "chrome", entry);
+        await cloud.Write(record);
+        var fields = (await cloud.Get($"users/{cloud.Uid}/events/{record.Id}"))!["fields"]!;
+        Assert.Equal("7", (string?)fields["severity"]!["integerValue"]);
+        Assert.Equal("8", (string?)fields["listed"]!["integerValue"]);
+        Assert.True((bool?)fields["health"]!["booleanValue"]);
+    }
+
+    [EmulatorFact]
     public async Task ContextAndPicturesAreRecordedAsThePhoneRecordsThem()
     {
         var cloud = await SignedIn();

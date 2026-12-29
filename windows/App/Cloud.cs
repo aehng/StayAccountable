@@ -212,6 +212,8 @@ public class Cloud(FirebaseConfig config, Session? session = null)
         if (item.Context != null) into["context"] = Text(item.Context);
         if (item.Score is { } score) into["score"] = Real(score);
         if (item.Spot != null) into["spot"] = Text(item.Spot);
+        // Set only when it held the score down, so a reader can say so.
+        if (item.Health) into["health"] = Bool(true);
     }
 
     private static JsonObject Bool(bool value) => new() { ["booleanValue"] = value };
