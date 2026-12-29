@@ -26,7 +26,7 @@ import java.util.UUID
 data class Event(
     val kind: String, val word: String, val severity: Int, val app: String, val status: String, val at: Long,
     val snippet: String = "", val where: String = "", val context: String = "",
-    val id: String = "", val from: Long? = null, val listed: Int? = null, val fine: Boolean = false, val held: Boolean = false, val device: String = "",
+    val id: String = "", val from: Long? = null, val listed: Int? = null, val fine: Boolean = false, val held: Boolean = false, val device: String = "", val health: Boolean = false,
     val items: List<Item> = emptyList(), val picture: Boolean = false,
     val sketch: String = "", val spot: String = "", val score: Double? = null,
     val told: Told? = null,
@@ -38,7 +38,7 @@ data class Told(val what: String, val preset: String, val why: String?)
 /** One of the things found on a screen. */
 data class Item(
     val word: String, val severity: Int, val count: Int, val snippet: String, val spot: String = "",
-    val context: String? = null, val listed: Int? = null,
+    val context: String? = null, val listed: Int? = null, val health: Boolean = false,
 )
 
 /** A request to leave [target] unread. [approved] is null until a partner decides. */
@@ -344,11 +344,12 @@ object Repo {
         fine = doc.contains("fineAt"),
         held = doc.reference.parent.id == "held",
         device = doc.getString("deviceId").orEmpty(),
+        health = doc.getBoolean("health") == true,
         items = (doc.get("items") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map {
             Item(
                 it["word"] as? String ?: "", (it["severity"] as? Number)?.toInt() ?: 0,
                 (it["count"] as? Number)?.toInt() ?: 1, it["snippet"] as? String ?: "", it["spot"] as? String ?: "",
-                it["context"] as? String, (it["listed"] as? Number)?.toInt(),
+                it["context"] as? String, (it["listed"] as? Number)?.toInt(), it["health"] == true,
             )
         },
         picture = doc.getBoolean("picture") == true,
