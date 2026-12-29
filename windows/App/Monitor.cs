@@ -65,7 +65,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private static readonly TimeSpan CheckInEvery = TimeSpan.FromMinutes(5);
     private readonly Outbox outbox = new(store.OutboxFile);
     private readonly RepeatFilter repeats = new();
-    private static readonly TimeSpan EntryOpen = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan EntryOpen = TimeSpan.FromSeconds(30);
     // What has been found in the program in front, waiting a short while for the rest of it.
     private (string App, ScreenEntry Entry, DateTime Since)? open;
     private DateTime lastCheckIn;

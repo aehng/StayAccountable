@@ -455,7 +455,7 @@ class MonitorService : AccessibilityService() {
         private const val PICTURE_EVERY_MS = 4000L
         private const val LOOK_EVERY_MS = 30_000L
         private const val WEB_APPS_FRESH_MS = 60_000L
-        private const val ENTRY_OPEN_MS = 60_000L
+        private const val ENTRY_OPEN_MS = 30_000L
         private const val FIRST_LOOK_MS = 1500L
         private const val RECHECK_DELAY_MS = 4000L
         private const val NOTIFICATION_STATUS = 2
