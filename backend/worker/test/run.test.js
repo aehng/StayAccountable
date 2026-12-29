@@ -209,6 +209,7 @@ test('deleting an account tells the partner and removes everything, including th
   await db.set(`users/${uid}/usage/u1`, { app: 'Chrome' });
   await db.set(`users/${uid}/allowed/com.bank`, { name: 'Bank' });
   await db.set(`users/${uid}/held/h1`, { word: 'cat' });
+  await db.set(`users/${uid}/settings/pictures`, { level: 'low' });
   await db.set(`invites/CODE-${uid}`, { ownerUid: uid });
   await db.set(`users/${uid}`, { name: 'hal', deleteRequested: new Date() });
 
@@ -216,6 +217,7 @@ test('deleting an account tells the partner and removes everything, including th
 
   assert.deepEqual(sent, [`${uid}-token: hal deleted their account`]);
   for (const path of [`users/${uid}`, `users/${uid}/devices/d1`, `users/${uid}/events/e0`, `users/${uid}/pushTokens/d1`,
+    `users/${uid}/settings/pictures`,
     `users/${uid}/partners/${uid}-pat`, `users/other/partners/${uid}`, `invites/CODE-${uid}`]) {
     assert.equal(await db.get(path), null, path);
   }
