@@ -132,7 +132,7 @@ async function deleteAccounts(context) {
   }
 
   const under = (name) => db.list(`users/${uid}/${name}`, ['events', 'usage', 'held', 'stats'].includes(name) ? EVENT_PAGE : 50);
-  const [stats, words, suggestions, events, usage, held, allowed, devices, partners, watching, tokens] = [
+  const [stats, words, settings, suggestions, events, usage, held, allowed, devices, partners, watching, tokens] = [
     await under('stats'), await under('words'), await under('settings'), await under('suggestions'), await under('events'), await under('usage'), await under('held'), await under('allowed'), await under('devices'), await under('partners'),
     await under('watching'), await under('pushTokens'),
   ];
@@ -140,7 +140,7 @@ async function deleteAccounts(context) {
   const digests = await db.query({ collection: 'digests', where: [['uid', 'EQUAL', uid]] });
   const invites = await db.query({ collection: 'invites', where: [['ownerUid', 'EQUAL', uid]] });
   const paths = [
-    ...[stats, words, suggestions, events, usage, held, allowed, devices, partners, watching, tokens, invites, reminders, digests].flat().map((d) => d.path),
+    ...[stats, words, settings, suggestions, events, usage, held, allowed, devices, partners, watching, tokens, invites, reminders, digests].flat().map((d) => d.path),
     ...partners.map((p) => `users/${p.id}/watching/${uid}`),
     ...watching.map((w) => `users/${w.id}/partners/${uid}`),
     ...devices.map((d) => `quiet/${uid}_${d.id}`),
