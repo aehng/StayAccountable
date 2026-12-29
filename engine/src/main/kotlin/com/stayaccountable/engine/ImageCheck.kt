@@ -5,10 +5,22 @@ import kotlin.math.ceil
 /** A square part of a picture, in pixels. */
 data class Square(val x: Int, val y: Int, val side: Int)
 
+/**
+ * How faint a score gets flagged. A partner picks one; [key] is how it is stored. [HIGH] catches most
+ * worn swimwear, much underwear and about 2 in 100 everyday photos. [LOW] flags only near certainty.
+ */
+enum class Sensitivity(val key: String, val from: Float) {
+    HIGH("high", 0.2f),
+    MEDIUM("medium", 0.3f),
+    LOW("low", 0.9f);
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: HIGH
+    }
+}
+
 /** The rules for checking pictures of the screen. The model itself runs in the app. */
 object ImageCheck {
-    // Sensitive catches some swimwear and many underwear photos, and about 2 in 100 everyday photos.
-    private const val SENSITIVE = 0.2f
     private const val SURE = 0.9f
 
     /** The model sees one square at a time, so a tall or wide screen is checked end by end. */
@@ -26,9 +38,9 @@ object ImageCheck {
      * The severity to record for [score], or null for no flag. A faint score counts as medium, which by
      * default waits for the daily summary.
      */
-    fun severity(score: Float, sensitive: Boolean): Int? = when {
+    fun severity(score: Float, level: Sensitivity): Int? = when {
+        score < level.from -> null
         score >= SURE -> 9
-        sensitive && score >= SENSITIVE -> 5
-        else -> null
+        else -> 5
     }
 }

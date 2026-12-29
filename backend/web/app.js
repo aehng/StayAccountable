@@ -128,7 +128,7 @@ const state = { people: new Map(), myPhone: '', filter: 0, wordsOf: null, find: 
 let stops = [];
 
 function watchPerson(uid, email) {
-  const data = { uid, email, events: [], held: new Map(), devices: [], allDevices: [], allowed: [], usage: [], words: new Map(), suggestions: [], sensitivePictures: true, name: '', phone: '', alerts: ALERT_DEFAULTS, stops: [] };
+  const data = { uid, email, events: [], held: new Map(), devices: [], allDevices: [], allowed: [], usage: [], words: new Map(), suggestions: [], pictureLevel: 'high', name: '', phone: '', alerts: ALERT_DEFAULTS, stops: [] };
   const listen = (ref, apply) => data.stops.push(onSnapshot(ref, (snapshot) => { apply(snapshot); render(); }, failed));
   const at = (name) => collection(db, 'users', uid, name);
   const docs = (snapshot) => snapshot.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
@@ -138,7 +138,7 @@ function watchPerson(uid, email) {
   listen(query(at('usage'), orderBy('from', 'desc'), limit(60)), (s) => { data.usage = docs(s); });
   listen(at('words'), (s) => { data.words = new Map(docs(s).map((d) => [d.id, d.severity])); });
   listen(at('suggestions'), (s) => { data.suggestions = docs(s); });
-  listen(doc(db, 'users', uid, 'settings', 'pictures'), (s) => { data.sensitivePictures = s.data()?.level !== 'low'; });
+  listen(doc(db, 'users', uid, 'settings', 'pictures'), (s) => { data.pictureLevel = PICTURE_LEVELS.some(([key]) => key === s.data()?.level) ? s.data().level : 'high'; });
   listen(doc(db, 'users', uid, 'partners', auth.currentUser.uid), (s) => { data.alerts = { ...ALERT_DEFAULTS, ...s.data()?.alerts }; });
   listen(at('allowed'), (s) => {
     data.allowed = docs(s);
@@ -431,6 +431,12 @@ const devicesScreen = (data) => [
   data.devices.length > 0 && muted('Remove a device only if it was wiped or replaced. Only a partner can, and it comes back if it checks in again.'),
 ];
 
+const PICTURE_LEVELS = [
+  ['high', 'Most sensitive', 'Flags most swimwear being worn and much underwear. Wrong more often.'],
+  ['medium', 'Middle', 'Fewer false alarms. Misses some swimwear and revealing pictures.'],
+  ['low', 'Least sensitive', 'Only what the phone is very sure of. Misses the most.'],
+];
+
 function wordsSection(data) {
   const name = nameOf(data);
   const setWord = (word, severity) => setDoc(doc(db, 'users', data.uid, 'words', word), { severity, by: auth.currentUser.uid, updatedAt: serverTimestamp() });
@@ -446,11 +452,12 @@ function wordsSection(data) {
       button('Keep', () => attempt(dismiss(s.id)), 'outlined'),
     )),
     card(
-      h('b', {}, `Picture checking: ${data.sensitivePictures ? 'more' : 'less'} sensitive`),
-      muted(data.sensitivePictures ? 'Also flags revealing pictures, such as underwear and some swimwear, and will sometimes be wrong.'
-        : 'Only flags what the phone is very sure of. It will miss more.'),
-      button(data.sensitivePictures ? 'Make it less sensitive' : 'Make it more sensitive', () => attempt(setDoc(doc(db, 'users', data.uid, 'settings', 'pictures'),
-        { level: data.sensitivePictures ? 'low' : 'high', by: auth.currentUser.uid, updatedAt: serverTimestamp() })), 'outlined'),
+      h('b', {}, 'Picture checking'),
+      PICTURE_LEVELS.flatMap(([key, label, about]) => [
+        button(data.pictureLevel === key ? `${label} (on)` : label, () => attempt(setDoc(doc(db, 'users', data.uid, 'settings', 'pictures'),
+          { level: key, by: auth.currentUser.uid, updatedAt: serverTimestamp() })), data.pictureLevel === key ? '' : 'outlined'),
+        muted(about),
+      ]),
     ),
     button('Add a word', () => {
       const word = prompt('Word or short phrase')?.trim().toLowerCase();

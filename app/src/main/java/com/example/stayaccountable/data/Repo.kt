@@ -1,5 +1,6 @@
 package com.example.stayaccountable.data
 
+import com.stayaccountable.engine.Sensitivity
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
@@ -222,13 +223,13 @@ object Repo {
     fun setWord(owner: String, word: String, severity: Int) = userDoc(owner).collection("words").document(word)
         .set(mapOf("severity" to severity, "by" to uid, "updatedAt" to FieldValue.serverTimestamp()))
 
-    /** Whether pictures are checked at the sensitive level, which they are unless a partner says otherwise. */
-    fun watchPictureLevel(owner: String, onChange: (sensitive: Boolean) -> Unit): ListenerRegistration =
+    /** How sensitively pictures are checked: the most, unless a partner says otherwise. */
+    fun watchPictureLevel(owner: String, onChange: (Sensitivity) -> Unit): ListenerRegistration =
         userDoc(owner).collection("settings").document("pictures")
-            .addSnapshotListener { doc, _ -> doc?.let { onChange(it.getString("level") != "low") } }
+            .addSnapshotListener { doc, _ -> doc?.let { onChange(Sensitivity.of(it.getString("level"))) } }
 
-    fun setPictureLevel(owner: String, sensitive: Boolean) = userDoc(owner).collection("settings").document("pictures")
-        .set(mapOf("level" to if (sensitive) "high" else "low", "by" to uid, "updatedAt" to FieldValue.serverTimestamp()))
+    fun setPictureLevel(owner: String, level: Sensitivity) = userDoc(owner).collection("settings").document("pictures")
+        .set(mapOf("level" to level.key, "by" to uid, "updatedAt" to FieldValue.serverTimestamp()))
 
     fun suggestWord(word: String, severity: Int, reason: String) = me()?.collection("suggestions")?.document(word)
         ?.set(mapOf("severity" to severity, "reason" to reason, "createdAt" to FieldValue.serverTimestamp()))
