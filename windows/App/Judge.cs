@@ -20,6 +20,13 @@ public sealed class Judge : IDisposable
         judge = new ContextJudge(Margin);
     }
 
+    /// <summary>Why the model cannot run here, or null if it can.</summary>
+    public string? Problem()
+    {
+        try { judge.Judge("a test"); return null; }
+        catch (Exception e) { return e.Message; }
+    }
+
     /// <summary>Null when the model cannot run; the match is recorded either way.</summary>
     public Judgment? Of(string text)
     {

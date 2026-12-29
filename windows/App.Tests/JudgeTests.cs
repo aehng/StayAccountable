@@ -12,6 +12,16 @@ public class JudgeTests(ITestOutputHelper output)
     private static string Folder => AppContext.BaseDirectory;
 
     [Fact]
+    public void TheModelsRunWithTheRuntimeThatShipsWithThem()
+    {
+        Assert.Null(MonitorLoop.ModelProblem());
+        Assert.True(File.Exists(Path.Combine(Folder, "vcruntime140_1.dll")));
+        var loaded = System.Diagnostics.Process.GetCurrentProcess().Modules.Cast<System.Diagnostics.ProcessModule>()
+            .Single(m => m.ModuleName.Equals("onnxruntime.dll", StringComparison.OrdinalIgnoreCase));
+        Assert.StartsWith("1.22", loaded.FileVersionInfo.ProductVersion);
+    }
+
+    [Fact]
     public void ContextCases()
     {
         using var judge = new Judge(Folder);

@@ -18,6 +18,18 @@ public sealed class ImageJudge(string folder) : IDisposable
     private const int Size = 224;
     private InferenceSession? session;
 
+    /// <summary>Why the model cannot run here, or null if it can.</summary>
+    public string? Problem()
+    {
+        try
+        {
+            using var blank = new Bitmap(Size, Size);
+            Explicit(blank, new Square(0, 0, Size));
+            return null;
+        }
+        catch (Exception e) { return e.Message; }
+    }
+
     /// <summary>The highest explicit score over the picture's squares, or null when the model cannot run.</summary>
     public float? Score(Bitmap picture)
     {

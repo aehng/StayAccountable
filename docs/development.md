@@ -7,7 +7,8 @@
 - Node 22 or newer for the backend
 
 The Windows app carries the phone's two models. The context model is fetched by the Android build, so run
-`./gradlew :app:fetchModel` once before building `windows/`.
+`./gradlew :app:fetchModel` once before building `windows/`. The model library needs a recent Visual C++ runtime; the build copies it from
+Visual Studio or the Build Tools when installed, and otherwise the program asks for the redistributable.
 
 ## Tests
 ```

@@ -86,6 +86,14 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
 
     public string State => "ok";
 
+    /// <summary>Why the checks that need a model cannot run on this computer, or null if they can.</summary>
+    public static string? ModelProblem()
+    {
+        using var words = new Judge(AppContext.BaseDirectory);
+        using var pictures = new ImageJudge(AppContext.BaseDirectory);
+        return words.Problem() ?? pictures.Problem();
+    }
+
     public async Task Run(CancellationToken stop)
     {
         await Report(State == "ok" ? "monitoring" : State);

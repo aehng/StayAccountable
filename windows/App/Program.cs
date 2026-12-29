@@ -78,6 +78,7 @@ internal class Tray : ApplicationContext
         _ = menu.Handle; // needed for BeginInvoke before the menu is first opened
         Show();
         _ = Task.Run(() => monitor.Run(stop.Token));
+        _ = CheckModels();
     }
 
     private void Show()
@@ -85,6 +86,18 @@ internal class Tray : ApplicationContext
         status.Text = $"Monitoring is on ({cloud.Session!.Email})";
         icon.Text = "StayAccountable: monitoring";
         icon.Icon = SystemIcons.Shield;
+    }
+
+    /// <summary>Without the models words are still recorded, so this is said rather than left to fail quietly.</summary>
+    private async Task CheckModels()
+    {
+        var problem = await Task.Run(MonitorLoop.ModelProblem);
+        if (problem == null) return;
+        status.Text = "Words only: pictures and context cannot be checked";
+        icon.Icon = SystemIcons.Warning;
+        MessageBox.Show("Pictures and the words around a match cannot be checked on this computer. Install the Microsoft " +
+            $"Visual C++ Redistributable (x64) from https://aka.ms/vs/17/release/vc_redist.x64.exe and start StayAccountable again.\n\n{problem}",
+            "StayAccountable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private static bool Confirm(string question) =>
