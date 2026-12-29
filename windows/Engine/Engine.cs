@@ -120,22 +120,43 @@ public class RepeatFilter(long windowMs = 60_000, Func<long>? clock = null)
     }
 }
 
-public record Item(string Word, int Severity, int Count, string? Spot = null);
+/// <summary>How context changes a match, as the phone's Severity does.</summary>
+public static class Severity
+{
+    public static int InContext(int severity, string? label) => label switch
+    {
+        "likely" => Math.Max(severity, 8),
+        "harmless" => severity >= 8 ? 5 : severity >= 5 ? 3 : severity,
+        _ => severity,
+    };
+}
+
+/// <summary>One thing found on a screen. <see cref="Listed"/> is the word list's level before context.</summary>
+public record Item(
+    string Word, int Severity, int Count, string? Spot = null, string? Snippet = null, string? Where = null,
+    string? Context = null, double? Score = null, int? Listed = null);
 
 /// <summary>
 /// Everything found on one screen, recorded as one entry. It scores the strongest item, plus half the
-/// second and a quarter of the third, up to 10. A repeat adds nothing.
+/// second and a quarter of the third, up to 10. A repeat adds nothing, and neither does an item judged
+/// harmless unless it is the strongest thing there.
 /// </summary>
 public class ScreenEntry
 {
+    public const string PictureWord = "picture";
     private readonly Dictionary<string, Item> found = new();
 
     public bool Has(string word) => found.ContainsKey(word);
 
+    public bool HasPicture => Has(PictureWord);
+
     /** The window as it was at the first find, as Sketch writes it. */
     public string? Sketch { get; set; }
 
-    public void Add(string word, int severity, int count, string? spot = null) => found[word] = new Item(word, severity, count, spot);
+    public void Add(
+        string word, int severity, int count, string? spot = null, string? snippet = null, string? where = null,
+        string? context = null, double? score = null, int? listed = null) =>
+        found[word] = new Item(word, severity, count, spot, snippet, where, context, score, listed);
 
     /** Read again: the count is the most seen at once. */
     public void Seen(string word, int count)
@@ -143,16 +164,29 @@ public class ScreenEntry
         if (found.TryGetValue(word, out var item)) found[word] = item with { Count = Math.Max(item.Count, count) };
     }
 
+    /** Several checks of the same screen are one item, at the surest of them. */
+    public void Picture(int severity, double score)
+    {
+        var before = found.GetValueOrDefault(PictureWord);
+        var checks = (before?.Count ?? 0) + 1;
+        found[PictureWord] = before == null || severity > before.Severity
+            ? new Item(PictureWord, severity, checks, Context: PictureWord, Score: score)
+            : before with { Count = checks };
+    }
+
     public List<Item> Items => found.Values.OrderByDescending(i => i.Severity).ToList();
 
-    public string Lead => Items[0].Word;
+    /** The strongest word, or the picture when that is all there is. */
+    public string Lead => (Items.FirstOrDefault(i => i.Word != PictureWord) ?? Items[0]).Word;
 
     public int Severity
     {
         get
         {
             var ranked = Items;
-            var quarters = ranked.Take(3).Select((item, place) => item.Severity * (4 >> place)).Sum();
+            if (ranked.Count == 0) return 0;
+            var more = ranked.Skip(1).Where(i => i.Context != "harmless").ToList();
+            var quarters = ranked[0].Severity * 4 + (more.Count > 0 ? more[0].Severity * 2 : 0) + (more.Count > 1 ? more[1].Severity : 0);
             return Math.Min(quarters / 4, 10);
         }
     }
