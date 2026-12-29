@@ -47,6 +47,18 @@ class SitesTest {
         assertNull(pages.site(chrome))
     }
 
+    @Test fun `our home screen web app is known by its mark when there is no address bar`() {
+        val screen = listOf("StayAccountable", Sites.OWN_MARK, "sex ×2 · High")
+        assertTrue(Sites.ownWebApp(screen, addressShown = false))
+        // In a tab the address decides, so a page cannot hide itself by copying the mark.
+        assertFalse(Sites.ownWebApp(screen, addressShown = true))
+        assertFalse(Sites.ownWebApp(listOf("a message quoting ${Sites.OWN_MARK}"), addressShown = false))
+    }
+
+    @Test fun `the web page carries the mark`() {
+        assertTrue(java.io.File("../backend/web/index.html").readText().contains(">${Sites.OWN_MARK}<"))
+    }
+
     @Test fun `knows which apps are browsers`() {
         assertEquals("com.android.chrome:id/url_bar", Sites.addressBar(chrome))
         assertNull(Sites.addressBar("com.instagram.android"))

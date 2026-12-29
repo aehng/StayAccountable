@@ -147,6 +147,7 @@ class MonitorService : AccessibilityService() {
         val budget = intArrayOf(MAX_NODES)
         collect(root, emptyList(), seen, budget)
         val millis = SystemClock.elapsedRealtime() - started
+        if (ownWebApp(app, root, seen)) return
         report(app, label, seen, MAX_NODES - budget[0], millis)
         readPicture(app, label, seen)
     }
@@ -263,6 +264,12 @@ class MonitorService : AccessibilityService() {
         val bar = root.findAccessibilityNodeInfosByViewId(id).firstOrNull { it.isVisibleToUser }
         pages.see(app, bar?.text?.toString(), typing = bar?.isFocused == true)
         return pages.site(app)?.let { skips.skipsSite(it) } == true
+    }
+
+    private fun ownWebApp(app: String, root: AccessibilityNodeInfo, seen: List<Seen>): Boolean {
+        val id = Sites.addressBar(app) ?: return false
+        val addressShown = root.findAccessibilityNodeInfosByViewId(id).any { it.isVisibleToUser }
+        return Sites.ownWebApp(seen.map { it.text }, addressShown)
     }
 
     /** Once per app or site that sounds like a bank or wallet, offers to ask the partner to skip it. */

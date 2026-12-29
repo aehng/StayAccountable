@@ -20,6 +20,11 @@ object Sites {
     // Our own website shows a partner's flagged words, which must not be logged against whoever is reading them.
     private val OWN = setOf("stayaccountable-4830c.web.app", "stayaccountable-4830c.firebaseapp.com")
 
+    /** Text the web page carries for screen readers, for when it runs from the home screen with no address bar. */
+    const val OWN_MARK = "StayAccountable own page"
+
+    fun ownWebApp(texts: List<String>, addressShown: Boolean) = !addressShown && OWN_MARK in texts
+
     private val HOST = Regex("(?:[a-z0-9-]+\\.)+[a-z]{2,}")
 
     fun addressBar(packageName: String): String? = ADDRESS_BARS[packageName]
