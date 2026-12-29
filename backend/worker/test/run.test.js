@@ -403,10 +403,12 @@ test('records go 14 days after the partner saw them, leaving counts', async () =
   await sweep(seen + 15 * DAY);
   assert.deepEqual(await ids('users/ab/events'), ['new']);
   assert.deepEqual(await ids('users/ab/usage'), []);
-  const [day] = await db.list('users/ab/stats');
-  const { high, low, breaks, breakMinutes, appMinutes } = day.data;
+  // Counts are kept per day, and these records straddle midnight UTC when run just after it.
+  const days = await db.list('users/ab/stats');
+  const [high, low, breaks, breakMinutes, appMinutes] = ['high', 'low', 'breaks', 'breakMinutes', 'appMinutes']
+    .map((key) => days.reduce((sum, day) => sum + (day.data[key] ?? 0), 0));
   assert.deepEqual({ high, low, breaks, breakMinutes, appMinutes }, { high: 1, low: 1, breaks: 1, breakMinutes: 60, appMinutes: 10 });
-  assert.ok(!JSON.stringify(day.data).includes('cat'));
+  assert.ok(!JSON.stringify(days.map((day) => day.data)).includes('cat'));
 });
 
 test('unseen records go after 90 days, but not what a waiting request holds', async () => {

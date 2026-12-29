@@ -17,14 +17,26 @@ class ImageCheckTest {
         assertEquals(listOf(Square(50, 0, 1000)), ImageCheck.squares(1100, 1000))
     }
 
-    @Test fun theSensitiveSettingFlagsFaintScores() {
-        assertEquals(5, ImageCheck.severity(0.2f, sensitive = true))
-        assertEquals(9, ImageCheck.severity(0.9f, sensitive = true))
-        assertNull(ImageCheck.severity(0.19f, sensitive = true))
+    @Test fun theMostSensitiveLevelFlagsFaintScores() {
+        assertEquals(5, ImageCheck.severity(0.2f, Sensitivity.HIGH))
+        assertEquals(9, ImageCheck.severity(0.9f, Sensitivity.HIGH))
+        assertNull(ImageCheck.severity(0.19f, Sensitivity.HIGH))
     }
 
-    @Test fun theLessSensitiveSettingFlagsOnlyConfidentScores() {
-        assertEquals(9, ImageCheck.severity(0.9f, sensitive = false))
-        assertNull(ImageCheck.severity(0.89f, sensitive = false))
+    @Test fun theMiddleLevelStartsAtPointThree() {
+        assertEquals(5, ImageCheck.severity(0.3f, Sensitivity.MEDIUM))
+        assertNull(ImageCheck.severity(0.29f, Sensitivity.MEDIUM))
+    }
+
+    @Test fun theLeastSensitiveLevelFlagsOnlyConfidentScores() {
+        assertEquals(9, ImageCheck.severity(0.9f, Sensitivity.LOW))
+        assertNull(ImageCheck.severity(0.89f, Sensitivity.LOW))
+    }
+
+    @Test fun anUnsetOrUnknownLevelIsTheMostSensitive() {
+        assertEquals(Sensitivity.HIGH, Sensitivity.of(null))
+        assertEquals(Sensitivity.HIGH, Sensitivity.of("nonsense"))
+        assertEquals(Sensitivity.MEDIUM, Sensitivity.of("medium"))
+        assertEquals(Sensitivity.LOW, Sensitivity.of("low"))
     }
 }

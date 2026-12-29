@@ -136,7 +136,7 @@ service cloud.firestore {
         allow read: if isUser(uid) || isPartnerOf(uid);
         allow create, update: if isPartnerOf(uid)
           && request.resource.data.keys().hasOnly(['level', 'by', 'updatedAt'])
-          && request.resource.data.level in ['high', 'low']
+          && request.resource.data.level in ['high', 'medium', 'low']
           && request.resource.data.by == request.auth.uid
           && request.resource.data.updatedAt == request.time;
       }

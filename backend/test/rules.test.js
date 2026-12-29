@@ -243,6 +243,7 @@ test('only a partner sets how sensitive picture checking is', async () => {
   await assertFails(setDoc(setting('eve'), value('eve')));
   await assertFails(setDoc(setting('pat'), { ...value('pat'), level: 'off' }));
   await assertSucceeds(setDoc(setting('pat'), value('pat')));
+  await assertSucceeds(setDoc(setting('pat'), { ...value('pat'), level: 'medium' }));
   await assertSucceeds(getDoc(setting('sam')));
   await assertFails(deleteDoc(setting('sam')));
 });

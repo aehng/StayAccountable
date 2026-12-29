@@ -33,6 +33,7 @@ import com.stayaccountable.engine.Matcher
 import com.stayaccountable.engine.PictureRead
 import com.stayaccountable.engine.RepeatFilter
 import com.stayaccountable.engine.SensitiveApps
+import com.stayaccountable.engine.Sensitivity
 import com.stayaccountable.engine.Sites
 import com.stayaccountable.engine.SkipList
 import com.stayaccountable.engine.SkipRequest
@@ -53,7 +54,7 @@ class MonitorService : AccessibilityService() {
     @Volatile private lateinit var matcher: Matcher
     private var weights: ListenerRegistration? = null
     private var pictureLevel: ListenerRegistration? = null
-    @Volatile private var sensitivePictures = true
+    @Volatile private var pictureSensitivity = Sensitivity.HIGH
     private val repeats = RepeatFilter()
     private val judge by lazy { Judge(applicationContext) }
     private val sessions = AppSessions()
@@ -173,7 +174,7 @@ class MonitorService : AccessibilityService() {
         if (Health.watchOnly(this) || skips.skipsApp(app) || onSkippedSite(app, root)) return
         reader.look { screen ->
             val score = imageJudge.score(screen) ?: return@look
-            val severity = ImageCheck.severity(score, sensitivePictures) ?: return@look
+            val severity = ImageCheck.severity(score, pictureSensitivity) ?: return@look
             // Kept apart by severity, so a faint match does not hide a sure one that follows it.
             if (!pictureRepeats.allow("picture$severity", app)) return@look
             // Only that there was one, and where. The picture itself is gone when this returns.
@@ -208,14 +209,14 @@ class MonitorService : AccessibilityService() {
         weights?.remove()
         weights = null
         pictureLevel?.remove()
-        sensitivePictures = true
+        pictureSensitivity = Sensitivity.HIGH
         matcher = Matcher(baseWords)
         approvalsFor = uid
         approvals = Repo.watchAllowed(uid) { list ->
             skips = SkipList(list.map { SkipRequest(it.id, it.target, it.site, it.approved, it.ended, it.withdrawn) })
         }
         weights = Repo.watchWords(uid) { matcher = Matcher(WordList.apply(baseWords, it)) }
-        pictureLevel = Repo.watchPictureLevel(uid) { sensitivePictures = it }
+        pictureLevel = Repo.watchPictureLevel(uid) { pictureSensitivity = it }
     }
 
     private fun onSkippedSite(app: String, root: AccessibilityNodeInfo): Boolean {

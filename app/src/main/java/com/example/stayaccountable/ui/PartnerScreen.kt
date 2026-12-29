@@ -8,6 +8,7 @@ import com.example.stayaccountable.R
 import com.example.stayaccountable.data.Allowed
 import com.example.stayaccountable.data.Repo
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.stayaccountable.engine.Sensitivity
 import com.stayaccountable.engine.Word
 import com.stayaccountable.engine.WordList
 
@@ -64,13 +65,18 @@ abstract class PartnerScreen : Screen() {
             card.button("Keep", Kind.OUTLINED, 4) { Repo.dismissSuggestion(data.uid, suggestion.word).addOnFailureListener(::failed) }
         }
         val pictures = card()
-        pictures.text("Picture checking: ${if (data.sensitivePictures) "more" else "less"} sensitive", bold = true, top = 0)
-        pictures.muted(
-            if (data.sensitivePictures) "Also flags revealing pictures, such as underwear and some swimwear, and will sometimes be wrong."
-            else "Only flags what the phone is very sure of. It will miss more.",
-        )
-        pictures.button(if (data.sensitivePictures) "Make it less sensitive" else "Make it more sensitive", Kind.OUTLINED) {
-            Repo.setPictureLevel(data.uid, !data.sensitivePictures).addOnFailureListener(::failed)
+        pictures.text("Picture checking", bold = true, top = 0)
+        for (level in Sensitivity.entries) {
+            val (name, about) = when (level) {
+                Sensitivity.HIGH -> "Most sensitive" to "Flags most swimwear being worn and much underwear. Wrong more often."
+                Sensitivity.MEDIUM -> "Middle" to "Fewer false alarms. Misses some swimwear and revealing pictures."
+                Sensitivity.LOW -> "Least sensitive" to "Only what the phone is very sure of. Misses the most."
+            }
+            val chosen = level == data.pictureSensitivity
+            pictures.button(if (chosen) "$name (on)" else name, if (chosen) Kind.FILLED else Kind.OUTLINED, 8) {
+                if (!chosen) Repo.setPictureLevel(data.uid, level).addOnFailureListener(::failed)
+            }
+            pictures.muted(about, size = 13f)
         }
         button("Add a word", Kind.OUTLINED) { addWord(data) }
         button(if (filter.isEmpty()) "Find a word" else "Showing \"$filter\". Find another", Kind.QUIET, 4) {
