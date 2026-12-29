@@ -9,13 +9,16 @@ namespace StayAccountable.Client;
 public record Piece(string Text, string[] Path, bool Editable);
 
 /// <summary>What a window showed: its text, and where things sat in it, measured from its own corner.</summary>
-public class Shown(string text, int width, int height, List<Box> blocks, Func<string, Box?> find, List<Piece> pieces, bool isPrivate = false)
+public class Shown(string text, int width, int height, List<Box> blocks, Func<string, Box?> find, List<Piece> pieces, bool isPrivate = false, string? site = null)
 {
     public string Text => text;
     public IReadOnlyList<Piece> Pieces => pieces;
 
     /// <summary>A bank, a password site or our own website: nothing is read and no picture is taken.</summary>
     public bool Private => isPrivate;
+
+    /// <summary>The website a browser's page came from, for telling visits apart. It is never sent.</summary>
+    public string? Site => site;
     public string? Sketch => Engine.Sketch.Encode(blocks, width, height);
 
     /// <summary>Where a word sat, if it can be told.</summary>
@@ -69,6 +72,7 @@ public static class ScreenReader
         var named = new List<(string Text, Box Box)>();
         var documents = new List<TextPatternRange>();
         var pieces = new List<Piece>();
+        string? site = null;
         var frame = System.Windows.Rect.Empty;
         Box Place(System.Windows.Rect r) =>
             new((int)(r.Left - frame.Left), (int)(r.Top - frame.Top), (int)(r.Right - frame.Left), (int)(r.Bottom - frame.Top));
@@ -100,6 +104,10 @@ public static class ScreenReader
                     if (element.Cached.ControlType == ControlType.Document && element.TryGetCachedPattern(ValuePattern.Pattern, out var page)
                         && ((ValuePattern)page).Cached.Value is var address && (OurSite(address) || Skips.Site(address)))
                         return new Shown("", 0, 0, [], _ => null, [], isPrivate: true);
+                    // The first page found is the outermost one: frames inside it are other people's.
+                    if (site == null && element.Cached.ControlType == ControlType.Document && element.TryGetCachedPattern(ValuePattern.Pattern, out var shownPage)
+                        && Uri.TryCreate(((ValuePattern)shownPage).Cached.Value, UriKind.Absolute, out var url) && url.Scheme is "http" or "https")
+                        site = url.Host;
                     var type = element.Cached.ControlType.ProgrammaticName.Split('.')[^1];
                     string[] path = [.. above, type];
                     var editable = typedAbove || type == "Edit";
@@ -158,6 +166,6 @@ public static class ScreenReader
             }
             return null;
         }
-        return new Shown(text.ToString(), frame.IsEmpty ? 0 : (int)frame.Width, frame.IsEmpty ? 0 : (int)frame.Height, blocks, Find, pieces);
+        return new Shown(text.ToString(), frame.IsEmpty ? 0 : (int)frame.Width, frame.IsEmpty ? 0 : (int)frame.Height, blocks, Find, pieces, site: site);
     }
 }

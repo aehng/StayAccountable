@@ -57,8 +57,15 @@ public static class Excerpt
         var words = Space.Split(Redact.Clean(text)).Where(w => w.Length > 0).ToArray();
         for (var size = 1; size <= LongestPhrase; size++)
             for (var start = 0; start + size <= words.Length; start++)
-                if (matcher.Match(string.Join(' ', words, start, size)).Any(w => w.Text == word))
+            {
+                if (!matcher.Match(string.Join(' ', words, start, size)).Any(w => w.Text == word)) continue;
+                // Not the "cum" of "cum laude": the words around must agree that this one counts.
+                var before = words[Math.Max(0, start - LongestPhrase)..start];
+                var after = words[(start + size)..Math.Min(words.Length, start + size + LongestPhrase)];
+                int Times(IEnumerable<string> part) => matcher.Count(string.Join(' ', part)).FirstOrDefault(f => f.Key.Text == word).Value;
+                if (Times(before.Concat(words[start..(start + size)]).Concat(after)) > Times(before) + Times(after))
                     return Cut(words, start, start + size);
+            }
         return null;
     }
 

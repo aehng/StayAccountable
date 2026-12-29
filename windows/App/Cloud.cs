@@ -28,7 +28,7 @@ public record FirebaseConfig(string ProjectId, string ApiKey, string AuthUrl, st
 public record Session(string Uid, string Email, string RefreshToken);
 
 /// <summary>One record under users/{uid}/events. The id is chosen here so a resend cannot duplicate it.</summary>
-public record Event(string Id, string Kind, string DeviceId, long At, string? Status, string? Word, int Severity, string? App, List<Item>? Items = null, string? Sketch = null, string? Spot = null, long? From = null)
+public record Event(string Id, string Kind, string DeviceId, long At, string? Status, string? Word, int Severity, string? App, List<Item>? Items = null, string? Sketch = null, string? Spot = null, long? From = null, string? Visit = null)
 {
     private static string NewId() => Guid.NewGuid().ToString("N");
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -37,8 +37,8 @@ public record Event(string Id, string Kind, string DeviceId, long At, string? St
         new(NewId(), "usage", device, use.To, null, null, 0, use.App, From: use.From);
     public string Collection => Kind == "usage" ? "usage" : "events";
     public static Event StatusChange(string device, string status) => new(NewId(), "status", device, Now(), status, null, 0, null);
-    public static Event Detection(string device, string app, ScreenEntry entry) =>
-        new(NewId(), "detection", device, Now(), null, entry.Lead, entry.Severity, app, entry.Items, entry.Sketch);
+    public static Event Detection(string device, string app, ScreenEntry entry, long? at = null, string? visit = null) =>
+        new(NewId(), "detection", device, at ?? Now(), null, entry.Lead, entry.Severity, app, entry.Items, entry.Sketch, Visit: visit);
 }
 
 /// <summary>Google matched an email account that Firebase will not join by itself: its password proves whose it is.</summary>
@@ -252,6 +252,7 @@ public class Cloud(FirebaseConfig config, Session? session = null)
             fields["app"] = Text(e.App ?? "");
             if (e.Sketch != null) fields["sketch"] = Text(e.Sketch);
             if (e.Spot != null) fields["spot"] = Text(e.Spot);
+            if (e.Visit != null) fields["visit"] = Text(e.Visit);
             // Led by the strongest word, so a reader that knows nothing of lists still shows it.
             var items = e.Items ?? [];
             if (items.FirstOrDefault(i => i.Word == e.Word) is { } lead)

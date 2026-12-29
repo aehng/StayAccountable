@@ -37,6 +37,7 @@ public class Store(string folder)
 
     public string DeviceId => Data.DeviceId;
     public string OutboxFile => Path.Combine(folder, "outbox.json");
+    public string VisitsFile => Path.Combine(folder, "visits.json");
 
     public Session? Session
     {
@@ -70,7 +71,8 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private static readonly TimeSpan Away = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan EntryOpen = TimeSpan.FromSeconds(30);
     // What has been found in the program in front, waiting a short while for the rest of it.
-    private (string App, ScreenEntry Entry, DateTime Since)? open;
+    private (string App, string? Site, ScreenEntry Entry, DateTime Since, long At, string Visit)? open;
+    private readonly Visits visits = new(store.VisitsFile);
     private DateTime lastCheckIn;
     private Matcher matcher = new(words);
     private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(30);
@@ -123,12 +125,12 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         if (shown.Private) return;
         var found = matcher.Count(shown.Text);
         // Every word is noted, so that the same ones do not start another entry for a minute.
-        var fresh = found.Keys.Count(w => repeats.Allow(w.Text, app)) > 0;
-        if (open is { } previous && previous.App != app) Record();
+        var fresh = found.Keys.Count(w => repeats.Allow(w.Text, app, shown.Site)) > 0;
+        if (open is { } previous && (previous.App != app || previous.Site != shown.Site)) Record();
         // Words are placed on the sketch only when it is first drawn; later the window may have scrolled.
         var first = open == null && fresh;
-        if (first) open = (app, new ScreenEntry { Sketch = shown.Sketch }, DateTime.UtcNow);
-        if (open is { } current && current.App == app)
+        if (first) Start(app, shown);
+        if (open is { } current && current.App == app && current.Site == shown.Site)
         {
             foreach (var (word, times) in found)
             {
@@ -137,6 +139,14 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
             }
         }
         if (first || DateTime.UtcNow - lastLook >= LookEvery) Look(window, app, shown);
+    }
+
+    private ScreenEntry Start(string app, Shown shown)
+    {
+        Record();
+        var (entry, at) = (new ScreenEntry { Sketch = shown.Sketch }, Now());
+        open = (app, shown.Site, entry, DateTime.UtcNow, at, visits.Id(app, shown.Site, at));
+        return entry;
     }
 
     /// <summary>A new word, with the words around it and what the model makes of them.</summary>
@@ -166,14 +176,13 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         if (print == lastPicture && Idle() > Away) return;
         lastPicture = print;
         if (imageJudge.Score(picture) is not { } score || ImageCheck.Severity(score, sensitivity) is not { } severity) return;
-        var current = open is { } o && o.App == app ? o.Entry : null;
+        var current = open is { } o && o.App == app && o.Site == shown.Site ? o.Entry : null;
         // Alone, a picture starts an entry only now and then. Kept apart by severity, so a faint match
         // does not hide a sure one that follows it.
         if (current == null)
         {
-            if (!pictureRepeats.Allow($"picture{severity}", app)) return;
-            current = new ScreenEntry { Sketch = shown.Sketch };
-            open = (app, current, DateTime.UtcNow);
+            if (!pictureRepeats.Allow($"picture{severity}", app, shown.Site)) return;
+            current = Start(app, shown);
         }
         current.Picture(severity, score);
     }
@@ -207,7 +216,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     {
         if (open is not { } done) return;
         open = null;
-        outbox.Add(Event.Detection(store.DeviceId, done.App, done.Entry));
+        outbox.Add(Event.Detection(store.DeviceId, done.App, done.Entry, done.At, done.Visit));
     }
 
     private static string AppName(uint process)

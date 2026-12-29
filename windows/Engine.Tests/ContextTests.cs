@@ -64,6 +64,14 @@ public class ContextTests
     }
 
     [Fact]
+    public void PassesOverAnEverydaySaying()
+    {
+        var words = new Matcher([new Word("cum", 8)]);
+        Assert.Equal("then cum on", Excerpt.Around(words, "cum", "then cum on"));
+        Assert.Null(Excerpt.Around(words, "cum", "graduated cum laude today"));
+    }
+
+    [Fact]
     public void Pictures()
     {
         Assert.Equal([new Square(0, 0, 1080), new Square(0, 1200, 1080)], ImageCheck.Squares(1080, 2280));

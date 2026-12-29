@@ -34,6 +34,18 @@ public class ClientTests
         return entry;
     }
 
+    [Fact]
+    public void ScreensOfOneSiteCloseTogetherShareAVisit()
+    {
+        var file = TempFile();
+        var visits = new Visits(file);
+        var first = visits.Id("chrome", "example.com", 0);
+        Assert.Equal(first, new Visits(file).Id("chrome", "example.com", 4 * 60_000));
+        Assert.NotEqual(first, visits.Id("chrome", "other.example", 4 * 60_000));
+        Assert.NotEqual(first, visits.Id("chrome", "example.com", 10 * 60_000));
+        Assert.DoesNotContain("other.example", File.ReadAllText(file));
+    }
+
     [EmulatorFact]
     public async Task ContextAndPicturesAreRecordedAsThePhoneRecordsThem()
     {
@@ -42,7 +54,7 @@ public class ClientTests
         entry.Add("cat", 8, 2, "KKTC", "a cat sat here", "typed in a text box", "likely", 9.5, listed: 3);
         entry.Add("dog", 4, 1, listed: 4);
         entry.Picture(5, 0.5);
-        var words = Event.Detection("d1", "chrome", entry);
+        var words = Event.Detection("d1", "chrome", entry, 1_000, "visit-1");
         await cloud.Write(words);
         var alone = new ScreenEntry();
         alone.Picture(9, 0.95);
@@ -51,6 +63,8 @@ public class ClientTests
 
         var fields = (await cloud.Get($"users/{cloud.Uid}/events/{words.Id}"))!["fields"]!;
         Assert.Equal("cat", (string?)fields["word"]!["stringValue"]);
+        Assert.Equal("visit-1", (string?)fields["visit"]!["stringValue"]);
+        Assert.Equal("1000", (string?)fields["at"]!["integerValue"]);
         Assert.Equal("10", (string?)fields["severity"]!["integerValue"]);
         Assert.Equal("a cat sat here", (string?)fields["snippet"]!["stringValue"]);
         Assert.Equal("likely", (string?)fields["context"]!["stringValue"]);
