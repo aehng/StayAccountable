@@ -131,6 +131,16 @@ service cloud.firestore {
         allow delete: if isPartnerOf(uid);
       }
 
+      // How sensitive picture checking is. A partner's choice; sensitive when unset.
+      match /settings/pictures {
+        allow read: if isUser(uid) || isPartnerOf(uid);
+        allow create, update: if isPartnerOf(uid)
+          && request.resource.data.keys().hasOnly(['level', 'by', 'updatedAt'])
+          && request.resource.data.level in ['high', 'low']
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.updatedAt == request.time;
+      }
+
       // Weights the person would like. A partner applies or dismisses them.
       match /suggestions/{word} {
         allow read: if isUser(uid) || isPartnerOf(uid);

@@ -63,6 +63,15 @@ abstract class PartnerScreen : Screen() {
             }
             card.button("Keep", Kind.OUTLINED, 4) { Repo.dismissSuggestion(data.uid, suggestion.word).addOnFailureListener(::failed) }
         }
+        val pictures = card()
+        pictures.text("Picture checking: ${if (data.sensitivePictures) "more" else "less"} sensitive", bold = true, top = 0)
+        pictures.muted(
+            if (data.sensitivePictures) "Also flags revealing pictures, such as underwear and some swimwear, and will sometimes be wrong."
+            else "Only flags what the phone is very sure of. It will miss more.",
+        )
+        pictures.button(if (data.sensitivePictures) "Make it less sensitive" else "Make it more sensitive", Kind.OUTLINED) {
+            Repo.setPictureLevel(data.uid, !data.sensitivePictures).addOnFailureListener(::failed)
+        }
         button("Add a word", Kind.OUTLINED) { addWord(data) }
         button(if (filter.isEmpty()) "Find a word" else "Showing \"$filter\". Find another", Kind.QUIET, 4) {
             ask("Find a word", "Leave empty to show all", filter, "Find") { onFilter(it.trim().lowercase()) }

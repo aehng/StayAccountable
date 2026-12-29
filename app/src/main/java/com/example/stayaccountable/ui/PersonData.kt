@@ -28,6 +28,7 @@ class PersonData(val person: Person, private val changed: () -> Unit) {
     var usage: List<Usage> = emptyList()
         private set
     var words: Map<String, Int> = emptyMap()
+    var sensitivePictures = true
         private set
     var suggestions: List<Suggestion> = emptyList()
         private set
@@ -62,6 +63,7 @@ class PersonData(val person: Person, private val changed: () -> Unit) {
         listeners += Repo.watchDevices(uid) { allDevices = it; changed() }
         listeners += Repo.watchUsage(uid) { usage = it; changed() }
         listeners += Repo.watchWords(uid) { words = it; changed() }
+        listeners += Repo.watchPictureLevel(uid) { sensitivePictures = it; changed() }
         listeners += Repo.watchSuggestions(uid) { suggestions = it; changed() }
         listeners += Repo.watchAllowed(uid) { list ->
             allowed = list

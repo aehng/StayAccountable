@@ -234,3 +234,15 @@ test('only a partner can remove a device, and a check-in brings it back', async 
   await assertFails(setDoc(at(), device(), { merge: true }));
   await assertSucceeds(setDoc(at(), device()));
 });
+
+test('only a partner sets how sensitive picture checking is', async () => {
+  const setting = (uid) => doc(db(uid), 'users/sam/settings/pictures');
+  const value = (by) => ({ level: 'low', by, updatedAt: serverTimestamp() });
+  await linkPartner();
+  await assertFails(setDoc(setting('sam'), value('sam')));
+  await assertFails(setDoc(setting('eve'), value('eve')));
+  await assertFails(setDoc(setting('pat'), { ...value('pat'), level: 'off' }));
+  await assertSucceeds(setDoc(setting('pat'), value('pat')));
+  await assertSucceeds(getDoc(setting('sam')));
+  await assertFails(deleteDoc(setting('sam')));
+});

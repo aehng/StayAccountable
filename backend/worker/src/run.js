@@ -133,7 +133,7 @@ async function deleteAccounts(context) {
 
   const under = (name) => db.list(`users/${uid}/${name}`, ['events', 'usage', 'held', 'stats'].includes(name) ? EVENT_PAGE : 50);
   const [stats, words, suggestions, events, usage, held, allowed, devices, partners, watching, tokens] = [
-    await under('stats'), await under('words'), await under('suggestions'), await under('events'), await under('usage'), await under('held'), await under('allowed'), await under('devices'), await under('partners'),
+    await under('stats'), await under('words'), await under('settings'), await under('suggestions'), await under('events'), await under('usage'), await under('held'), await under('allowed'), await under('devices'), await under('partners'),
     await under('watching'), await under('pushTokens'),
   ];
   const reminders = await db.query({ collection: 'reminders', where: [['uid', 'EQUAL', uid]] });
