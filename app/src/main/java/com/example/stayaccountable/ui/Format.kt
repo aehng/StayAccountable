@@ -8,8 +8,12 @@ import java.util.Date
 import java.util.Locale
 import java.text.SimpleDateFormat
 
-fun ago(time: Long): CharSequence =
-    DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+// A server time can sit a moment ahead of this clock, which would otherwise read "in 0 minutes".
+fun ago(time: Long): CharSequence {
+    val now = System.currentTimeMillis()
+    if (now - time < DateUtils.MINUTE_IN_MILLIS) return "just now"
+    return DateUtils.getRelativeTimeSpanString(time, now, DateUtils.MINUTE_IN_MILLIS)
+}
 
 fun clock(time: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(time))
 

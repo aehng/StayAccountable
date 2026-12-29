@@ -247,7 +247,9 @@ abstract class Screen : AppCompatActivity() {
         }
         row.addView(radio, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        words.text(label, bold = true, top = 6)
+        // A label on its own sits level with its button.
+        if (about.isEmpty()) row.gravity = Gravity.CENTER_VERTICAL
+        words.text(label, bold = true, top = if (about.isEmpty()) 0 else 6)
         if (about.isNotEmpty()) words.muted(about, top = 1, size = 13f)
         row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.contentDescription = "$label. $about ${if (chosen) "Selected." else ""}"
