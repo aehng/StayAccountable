@@ -270,9 +270,6 @@ class PersonActivity : PartnerScreen() {
         }
     }
 
-    // The app, and the website when it was a browser.
-    private fun inApp(event: Event) = if (event.site.isEmpty()) event.app else "${event.app} · ${event.site}"
-
     private fun LinearLayout.flagRow(event: Event) {
         val tag = Tag.of(event.severity)
         val context = listOfNotNull(

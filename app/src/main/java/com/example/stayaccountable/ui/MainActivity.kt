@@ -203,7 +203,7 @@ class MainActivity : PartnerScreen() {
             for ((data, event) in fresh.take(30)) {
                 val tag = Tag.of(event.severity)
                 val where = data.deviceName(event.device)?.let { " on $it" }.orEmpty()
-                row("${data.name} · ${flagWhat(event)} in ${event.app}", "${dayName(event.at)} ${clock(event.at)}$where", tag) {
+                row("${data.name} · ${flagWhat(event)} in ${inApp(event)}", "${dayName(event.at)} ${clock(event.at)}$where", tag) {
                     openPerson(data, flag = event.id)
                 }
             }
