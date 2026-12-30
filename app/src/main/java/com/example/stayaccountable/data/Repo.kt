@@ -32,7 +32,12 @@ data class Event(
     val told: Told? = null,
     /** What was written with a call for help. */
     val message: String = "",
+    /** Later screens in the same entry. The first screen's sketch is [sketch]. */
+    val screens: List<Shot> = emptyList(),
 )
+
+/** A later screen of an entry: its sketch, and the words first seen on it. */
+data class Shot(val at: Long, val sketch: String, val words: List<String>)
 
 /** What the server noted this partner was told about a flag, and why. */
 data class Told(val what: String, val preset: String, val why: String?)
@@ -355,6 +360,12 @@ object Repo {
             )
         },
         message = doc.getString("message").orEmpty(),
+        screens = (doc.get("screens") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map {
+            Shot(
+                (it["at"] as? Number)?.toLong() ?: 0, it["sketch"] as? String ?: "",
+                (it["words"] as? List<*>).orEmpty().filterIsInstance<String>(),
+            )
+        },
         picture = doc.getBoolean("picture") == true,
         sketch = doc.getString("sketch").orEmpty(),
         spot = doc.getString("spot").orEmpty(),

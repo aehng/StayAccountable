@@ -103,4 +103,23 @@ class ScreenEntryTest {
             matcher.count("Lingerie, lingerie and l1ngerie. Bikini.").map { it.key.word to it.value }.toMap(),
         )
     }
+
+    @Test
+    fun `a later screen with something new keeps its own sketch`() {
+        val entry = ScreenEntry().apply {
+            sketch = "~first"
+            word("lingerie", 6)
+            word("bikini", 2)
+            screen(7, "~later", listOf("bikini"))
+            screen(8, "~nothing", emptyList())
+        }
+        val fields = entry.fields()
+        assertEquals("~first", fields["sketch"])
+        assertEquals(listOf(mapOf("at" to 7L, "sketch" to "~later", "words" to listOf("bikini"))), fields["screens"])
+    }
+
+    @Test
+    fun `an entry of one screen lists no others`() {
+        assertEquals(null, ScreenEntry().apply { word("lingerie", 6) }.fields()["screens"])
+    }
 }

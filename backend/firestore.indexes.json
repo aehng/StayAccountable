@@ -7,6 +7,10 @@
   ],
   "fieldOverrides": [
     { "collectionGroup": "partners", "fieldPath": "removedAt",
-      "indexes": [ { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" } ] }
+      "indexes": [ { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" } ] },
+    { "collectionGroup": "events", "fieldPath": "screens", "indexes": [] },
+    { "collectionGroup": "events", "fieldPath": "sketch", "indexes": [] },
+    { "collectionGroup": "held", "fieldPath": "screens", "indexes": [] },
+    { "collectionGroup": "held", "fieldPath": "sketch", "indexes": [] }
   ]
 }
