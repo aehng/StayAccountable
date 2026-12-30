@@ -14,14 +14,16 @@ data class Screenful(val event: Event, val id: String, val at: Long, val sketch:
  */
 fun screensOf(event: Event): List<Screenful> {
     val items = event.items.ifEmpty {
-        listOf(Item(event.word, event.severity, 1, event.snippet, event.spot, context = event.context.ifEmpty { null }))
+        listOf(Item(event.word, event.severity, 1, event.snippet, event.spot, context = event.context.ifEmpty { null }, nearby = event.nearby))
     }
     val moved = event.screens.flatMapTo(HashSet()) { it.words }
     val screens = listOf(Triple(event.at, event.sketch, items.filterNot { it.word in moved })) +
         event.screens.map { screen -> Triple(screen.at, screen.sketch, items.filter { it.word in screen.words }) }
-    return screens.mapIndexed { n, (at, sketch, found) ->
+    // A screen left with nothing on it, its picture no longer counting, is not shown.
+    val shown = screens.filter { it.third.isNotEmpty() }.ifEmpty { screens }
+    return shown.mapIndexed { n, (at, sketch, found) ->
         // An entry with one screen shows the score it was given, which counts everything on it.
-        val severity = if (screens.size == 1) event.severity else found.maxOfOrNull { it.severity } ?: 0
+        val severity = if (shown.size == 1) event.severity else found.maxOfOrNull { it.severity } ?: 0
         Screenful(event, "${event.id}:$n", at, sketch, found, severity)
     }
 }

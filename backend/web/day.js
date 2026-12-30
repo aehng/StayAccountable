@@ -20,7 +20,7 @@ export function sessions(shots) {
  */
 export function shotsOf(event) {
   const items = event.items?.length ? event.items : [{
-    word: event.word, severity: event.severity, snippet: event.snippet, spot: event.spot, context: event.context, count: 1,
+    word: event.word, severity: event.severity, snippet: event.snippet, spot: event.spot, context: event.context, nearby: event.nearby, count: 1,
   }];
   const later = event.screens ?? [];
   const moved = new Set(later.flatMap((screen) => screen.words));
@@ -28,13 +28,16 @@ export function shotsOf(event) {
     { at: event.at, sketch: event.sketch, items: items.filter((i) => !moved.has(i.word)) },
     ...later.map((screen) => ({ at: screen.at, sketch: screen.sketch, items: items.filter((i) => screen.words.includes(i.word)) })),
   ];
-  return screens.map((screen, n) => ({
+  // A screen left with nothing on it, its picture no longer counting, is not shown.
+  const found = screens.filter((screen) => screen.items.length);
+  const shown = found.length ? found : screens;
+  return shown.map((screen, n) => ({
     ...screen,
     id: `${event.id}:${n}`,
     event,
     app: event.app,
     // An entry with one screen shows the score it was given, which counts everything on it.
-    severity: screens.length === 1 ? event.severity : Math.max(0, ...screen.items.map((i) => i.severity)),
+    severity: shown.length === 1 ? event.severity : Math.max(0, ...screen.items.map((i) => i.severity)),
     picture: screen.items.length > 0 && screen.items.every((i) => i.word === 'picture' || i.context === 'picture'),
   }));
 }

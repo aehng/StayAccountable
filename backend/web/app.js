@@ -12,6 +12,7 @@ import { installGuide } from './install.js';
 import { appTotals, breaks, week } from './timeline.js';
 import { PRESETS, VISITS, arithmetic, context as contextName, presetOf, roles, rule, why } from './formula.js';
 import { sessions, shotsOf } from './day.js';
+import { rejudge } from './rejudge.js';
 import { BUTTON, CARD, FIELD, PICTURE, PLAIN, sketchOf, spotOf } from './sketch.js';
 
 // The word for a stretch without monitoring. Kept in one place: it has been changed before.
@@ -53,6 +54,8 @@ const row = (title, sub, { tag, onclick, key } = {}) => h(
 const choices = (labels, selected, pick) => h('div', { class: 'choices' },
   labels.map((label, i) => h('button', { type: 'button', 'aria-pressed': String(i === selected), onclick: () => pick(i) }, label)));
 const input = (props) => h('input', props);
+// The app, and the website when it was a browser.
+const inApp = (e) => (e.site ? `${e.app} · ${e.site}` : e.app);
 const what = (e) => (e.context === 'picture' ? 'picture' : e.picture ? 'words and picture' : e.items?.length > 1 ? 'words' : 'word');
 const times = (i) => (i.count > 1 && i.word !== 'picture' ? ` ×${i.count}` : '');
 const severityTag = (severity) => (severity >= 8 ? ['high', 'High'] : severity >= 5 ? ['medium', 'Medium'] : ['low', 'Low']);
@@ -161,7 +164,8 @@ function watchPerson(uid, email) {
 }
 
 /** The record, plus whatever was held under requests since declined or withdrawn. Newest first. */
-const record = (data) => [...data.events, ...[...data.held.values()].flat()].sort((a, b) => b.at - a.at);
+const record = (data) => [...data.events, ...[...data.held.values()].flat()]
+  .flatMap((e) => rejudge(e, data.pictureLevel) ?? []).sort((a, b) => b.at - a.at);
 const moments = (data) => [
   ...record(data).map((e) => ({
     id: e.id, at: e.at, severity: e.kind === 'detection' ? e.severity : null, status: e.status ?? '', from: e.from, device: e.deviceId,
@@ -237,7 +241,7 @@ function status(data) {
   return data.devices.length > 1 ? `${data.devices.length === 2 ? 'Both' : `All ${data.devices.length}`} devices checking in` : 'Checking in';
 }
 const newFlags = (data) => record(data).filter((e) => e.kind === 'detection' && e.at > lookedAt(data.uid) && !e.fineAt && !opened().includes(e.id));
-const flagTitle = (e) => `${what(e)} in ${e.app}`;
+const flagTitle = (e) => `${what(e)} in ${inApp(e)}`;
 
 function needsYou(data) {
   const name = nameOf(data);
@@ -368,7 +372,7 @@ function timeline(data) {
     ...flags.map((e) => [e.at, () => {
       const context = { likely: 'context looks explicit', harmless: 'looks harmless', unclear: 'context is unclear' }[e.context];
       const tag = severityTag(e.severity);
-      return row(`${tag[1]} ${what(e)} in ${e.app}`, [clock(e.at), deviceName(data, e.deviceId), context, e.fineAt && 'marked fine'].filter(Boolean).join(', '),
+      return row(`${tag[1]} ${what(e)} in ${inApp(e)}`, [clock(e.at), deviceName(data, e.deviceId), context, e.fineAt && 'marked fine'].filter(Boolean).join(', '),
         { tag, key: e.id, onclick: () => { location.hash = `#/person/${data.uid}/flag/${e.id}`; } });
     }]),
     ...gaps.map((gap) => [gap.start, () => {
@@ -499,10 +503,33 @@ function sketchView(shot) {
   const draw = (b) => h('i', { class: shape[b.kind] ?? 's-text', style: place(b) }, shape[b.kind] ? [] : lines(b));
   // A computer records no snippet, so the word itself marks the place.
   const spots = shot.items.map((i) => [spotOf(i.spot), i.snippet || i.word]).filter(([spot]) => spot);
-  return h('div', { class: sketch.tall < 1 ? 'sketch wide' : 'sketch', style: `aspect-ratio:1/${sketch.tall}` },
-    sketch.blocks.map(draw),
-    // Narrow things, such as a button, are widened enough to read.
-    spots.map(([b, text]) => h('span', { style: `left:${Math.min(b.x, 40) / 0.64}%;top:${b.y / 1.28}%;width:${Math.max(b.w, 24) / 0.64}%;height:${b.h / 1.28}%` }, text ?? '')));
+  // Wide enough to read, however narrow the thing the words were on.
+  const notes = spots.map(([b, text]) => {
+    const width = Math.max(b.w / 0.64, 84);
+    return h('span', { style: `left:${Math.min(b.x / 0.64, 100 - width)}%;width:${width}%`, 'data-top': String(b.y / 128) }, text);
+  });
+  const view = h('div', { class: sketch.tall < 1 ? 'sketch wide' : 'sketch', style: `aspect-ratio:1/${sketch.tall}` }, sketch.blocks.map(draw), notes);
+  new ResizeObserver(() => spread(view, notes)).observe(view);
+  return view;
+}
+
+// Each note sits where its words were, moved down (or up, at the bottom) just enough not to cover another.
+function spread(view, notes) {
+  const height = view.clientHeight;
+  if (!height) return;
+  const placed = [];
+  const clash = (top, size) => placed.find((p) => top < p.bottom && top + size > p.top);
+  for (const note of [...notes].sort((a, b) => a.dataset.top - b.dataset.top)) {
+    const size = note.offsetHeight;
+    let top = Math.min(Number(note.dataset.top) * height, height - size);
+    for (let hit = clash(top, size); hit; hit = clash(top, size)) top = hit.bottom + 1;
+    if (top > height - size) {
+      top = height - size;
+      for (let hit = clash(top, size); hit; hit = clash(top, size)) top = hit.top - size - 1;
+    }
+    note.style.top = `${Math.max(0, top)}px`;
+    placed.push({ top, bottom: top + size });
+  }
 }
 
 // What made up the score and, when the server noted it, why this partner was or was not alerted.
@@ -530,14 +557,16 @@ const shotsOn = (data, day) => flagsOn(data, day).flatMap(shotsOf).sort((a, b) =
 const worstOf = (shots) => shots.reduce((worst, shot) => (shot.severity > worst.severity ? shot : worst), shots[0]);
 
 // One screen of the bar. Its words and sketch stay out of the page until the middle is tapped.
-function screenCard(data, shot, open, toggle) {
+function screenCard(data, shot, open, toggle, sited) {
   const tag = severityTag(shot.severity);
   return card(
     h('div', { class: 'what' }, h('span', { class: `tag ${tag[0]}` }, tag[1]),
       // The time first, so a long app name is what gets cut short.
-      h('b', {}, `${clock(shot.at)} · ${shot.app}${onDevice(data, shot.event.deviceId)}`)),
+      h('div', {}, h('b', {}, `${clock(shot.at)} · ${shot.app}${onDevice(data, shot.event.deviceId)}`),
+        // Kept on every screen of a day that has any site, so the bar below does not move.
+        sited && h('b', { class: 'site' }, shot.event.site || '\u00a0'))),
     !open ? h('button', { type: 'button', class: 'veil', onclick: toggle }, 'Tap to show')
-      : h('button', { type: 'button', class: 'revealed', 'aria-label': 'Hide this session', onclick: toggle },
+      : h('button', { type: 'button', class: 'revealed', 'aria-label': 'Hide this day', onclick: toggle },
         sketchView(shot) ?? h('span', { class: 'muted' }, shot.picture ? 'No picture was saved or sent, and there is no sketch.' : 'No sketch of this screen.'),
         h('span', { class: 'muted' }, 'Tap to hide')),
   );
@@ -549,6 +578,8 @@ function wordsCard(shot) {
   return card(
     words.flatMap((i) => [h('b', { style: 'font-size:18px' }, `${i.word}${times(i)} · ${severityTag(i.severity)[1]}`), i.snippet && h('span', {}, i.snippet)]),
     !words.length && h('span', {}, 'A picture was flagged here. The phone judged it revealing or explicit. No picture was saved or sent.'),
+    // A line of the screen's own text, so a picture flag has some context.
+    shot.items.filter((i) => i.nearby).map((i) => h('span', {}, `Text near the picture: ${i.nearby}`)),
   );
 }
 
@@ -566,7 +597,7 @@ function aboutEntry(data, event, open) {
         open && event.where && muted(`On screen: ${event.where}`)),
     event.screens?.length && muted(`The score below covers all ${event.screens.length + 1} screens recorded together, so it can be higher than this one.`),
     ...formulaCards(event, open),
-    muted('A word on screen does not show intent. At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent.'),
+    muted('A word on screen does not show intent. At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent. A flagged picture keeps one short line of text from its screen.'),
   ];
 }
 
@@ -612,12 +643,13 @@ function flagScreen(data, id) {
     at = Math.max(0, Math.min(shots.length - 1, next));
     const shot = shots[at];
     const group = sessionOf(shot);
-    const key = group[0].id;
+    // One tap shows the whole day, so each session does not need its own.
+    const key = midnight(shot.at);
     const open = state.open.has(key);
     state.shot = shot.id;
     noteOpened(shot.event.id);
     slider.value = String(at);
-    slider.setAttribute('aria-valuetext', `${severityTag(shot.severity)[1]}, ${shot.app}, ${clock(shot.at)}`);
+    slider.setAttribute('aria-valuetext', `${severityTag(shot.severity)[1]}, ${inApp(shot.event)}, ${clock(shot.at)}`);
     count.textContent = `${at + 1} of ${shots.length}`;
     marks.forEach((mark, i) => mark.classList.toggle('on', i === at));
     bands.forEach((band, i) => band.classList.toggle('on', groups[i] === group));
@@ -634,7 +666,7 @@ function flagScreen(data, id) {
       if (open) state.open.delete(key); else state.open.add(key);
       show(at);
       preview.querySelector('button')?.focus();
-    }));
+    }, shots.some((x) => x.event.site)));
     [...labels.children].find((b) => b.textContent === focused)?.focus();
     found.replaceChildren(...(open ? [wordsCard(shot)] : []));
     about.replaceChildren(...aboutEntry(data, shot.event, open).filter(Boolean));
@@ -712,7 +744,7 @@ const devicesScreen = (data) => [
 ];
 
 const PICTURE_LEVELS = [
-  ['high', 'Most sensitive', 'Flags most swimwear being worn and much underwear. Wrong more often.'],
+  ['high', 'Most sensitive', 'Flags most swimwear being worn and much underwear when the screen also has a word from the list. Wrong more often.'],
   ['medium', 'Middle', 'Fewer false alarms. Misses some swimwear and revealing pictures.'],
   ['low', 'Least sensitive', 'Only what the phone is very sure of. Misses the most.'],
 ];
@@ -727,6 +759,7 @@ function pictureCard(data) {
           { level: key, by: auth.currentUser.uid, updatedAt: serverTimestamp() })),
       }),
       h('span', {}, h('b', {}, label), h('span', { class: 'muted' }, about)))),
+    muted('A picture on a screen with no word from the list counts only when the phone is very sure. Also re-judges picture flags already recorded. It cannot add ones that were never saved, and alerts already sent stay sent.'),
   );
 }
 

@@ -84,7 +84,7 @@ async function remove(db, uid, collection, documents) {
       if (BREAKS.has(data.status)) add(day, 'breaks');
       // A quiet spell is timed by the check-in that ended it.
       if (data.from && data.at && data.status !== 'no_check_in') add(day, 'breakMinutes', Math.round((data.at - data.from) / 60000));
-    } else add(day, data.severity >= 8 ? 'high' : data.severity >= 5 ? 'medium' : 'low');
+    } else if (!data.quiet) add(day, data.severity >= 8 ? 'high' : data.severity >= 5 ? 'medium' : 'low');
   }
   await db.commit([
     ...documents.map((doc) => db.remove(doc.path)),

@@ -35,6 +35,7 @@ import com.stayaccountable.engine.Excerpt
 import com.stayaccountable.engine.Finance
 import com.stayaccountable.engine.ImageCheck
 import com.stayaccountable.engine.Matcher
+import com.stayaccountable.engine.PictureContext
 import com.stayaccountable.engine.PictureRead
 import com.stayaccountable.engine.RepeatFilter
 import com.stayaccountable.engine.ScreenEntry
@@ -68,6 +69,8 @@ class MonitorService : AccessibilityService() {
     private val judge by lazy { Judge(applicationContext) }
     private val sessions = AppSessions()
     private var picture: Picture? = null
+    /** The app and text of the screen last read, to go with a picture of it. Kept in memory only. */
+    private var lastRead: Pair<String, List<String>>? = null
     private val imageJudge by lazy { ImageJudge(applicationContext) }
     private val pictureRepeats = RepeatFilter(windowMs = 5 * 60_000)
 
@@ -230,12 +233,18 @@ class MonitorService : AccessibilityService() {
         if (Health.watchOnly(this) || skips.skipsApp(app) || onSkippedSite(app, root)) return
         reader.look { picture ->
             val score = imageJudge.score(picture) ?: return@look
-            val severity = ImageCheck.severity(score, pictureSensitivity) ?: return@look
+            // Anything the most sensitive level would flag is saved, so that changing level can re-judge it.
+            val severity = ImageCheck.severity(score, Sensitivity.HIGH) ?: return@look
+            // A faint match counts only when the screen's own words back it up.
+            val texts = lastRead?.takeIf { it.first == app }?.second.orEmpty()
+            val words = Excerpt.readable(matcher, matcher.count(texts.joinToString("") { it + "\n" }).keys, texts)
+            val supported = ImageCheck.supports(words.map { it.word })
+            val quiet = ImageCheck.severity(score, pictureSensitivity, supported) == null
             val site = siteOf(app, rootInActiveWindow)
             val current = open?.takeIf { it.app == app && it.site == site }
             // Alone, a picture starts an entry only now and then. Kept apart by severity, so a faint match
             // does not hide a sure one that follows it. Only that there was one is kept, never the picture.
-            if (current == null && !pictureRepeats.allow("picture$severity", app, site)) return@look
+            if (current == null && !pictureRepeats.allow("picture$severity$quiet", app, site)) return@look
             val into = current ?: start(app, site, appLabel(app)).also { new ->
                 val seen = ArrayList<Seen>()
                 val boxes = ArrayList<Box>()
@@ -251,7 +260,7 @@ class MonitorService : AccessibilityService() {
                 val here = sketch(boxes)
                 if (!pictured(app, seen) && here != null && here != first) into.entry.screen(System.currentTimeMillis(), here, listOf("picture"))
             }
-            into.entry.picture(severity, score.toDouble())
+            into.entry.picture(severity, score.toDouble(), quiet, supported, PictureContext.line(texts) { judge.judge(it)?.score })
             keep(into)
         }
     }
@@ -266,8 +275,7 @@ class MonitorService : AccessibilityService() {
     }
 
     /**
-     * A random ID shared by screens of one visit, sent in place of the website's name. Which site it
-     * stands for is kept only on the phone.
+     * A random ID shared by screens of one visit, so the server can group them without comparing names.
      */
     private fun visitId(app: String, site: String?, at: Long): String {
         val prefs = getSharedPreferences("visits", MODE_PRIVATE)
@@ -282,13 +290,16 @@ class MonitorService : AccessibilityService() {
         return visit.id
     }
 
+    // The website is named so a partner can tell one page in a browser from another. Never the full address.
+    private fun Open.fields() = entry.fields() + ("visit" to visit) + listOfNotNull(site?.let { "site" to it })
+
     /** Writes the screen's one entry. Recorded for the partner only: a prompt would tell the person what was caught. */
     private fun record() {
         worker.removeCallbacks(close)
         val done = open ?: return
         open = null
         if (!done.entry.worthRecording) return PendingEntry.clear(this)
-        val fields = done.entry.fields() + ("visit" to done.visit)
+        val fields = done.fields()
         val word = fields.getValue("word") as String
         val detail = fields - "word" - "severity"
         Repo.recordDetection(this, word, done.entry.severity, done.label, detail, done.request, done.at)
@@ -299,10 +310,11 @@ class MonitorService : AccessibilityService() {
     /** An entry waits up to 30 seconds, so it is also kept on disk in case the app is killed first. */
     private fun keep(open: Open) {
         val uid = Repo.uid ?: return
-        PendingEntry.save(this, uid, open.label, open.entry.severity, open.entry.fields() + ("visit" to open.visit), open.request, open.at)
+        PendingEntry.save(this, uid, open.label, open.entry.severity, open.fields(), open.request, open.at)
     }
 
     private fun report(app: String, label: String, seen: List<Seen>, nodes: Int, millis: Long, boxes: List<Box>) {
+        lastRead = app to seen.map { it.text }
         val screen = seen.joinToString("") { it.text + "\n" }
         val counted = matcher.count(screen)
         // A word only in a web address path or a random code is not on the page.

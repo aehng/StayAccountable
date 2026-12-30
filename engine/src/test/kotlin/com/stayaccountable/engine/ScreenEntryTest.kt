@@ -140,4 +140,35 @@ class ScreenEntryTest {
         assert(entry("romance" to 8).worthRecording)
         assert(!ScreenEntry().worthRecording)
     }
+
+    @Test
+    fun aPictureUnderThePartnersLevelIsKeptButAddsNothing() {
+        val entry = ScreenEntry()
+        entry.add("cat", 9, 9, 1, emptyMap())
+        entry.picture(5, 0.25, quiet = true)
+        assertEquals(9, entry.severity)
+        assertEquals(null, entry.fields()["picture"])
+        entry.picture(9, 0.95)
+        assertEquals(10, entry.severity)
+        assertEquals(true, entry.fields()["picture"])
+    }
+
+    @Test
+    fun aQuietPictureAloneSaysSo() {
+        val entry = ScreenEntry()
+        entry.picture(5, 0.25, quiet = true)
+        assertEquals(5, entry.severity)
+        assertEquals(true, entry.fields()["quiet"])
+        assertEquals(0.25, entry.fields()["score"])
+    }
+
+    @Test
+    fun aFaintUncountedPictureNeverReplacesOneThatCounts() {
+        val entry = ScreenEntry()
+        entry.picture(5, 0.3, supported = true, nearby = "a line")
+        entry.picture(5, 0.8, quiet = true, supported = false)
+        assertEquals(0.3, entry.fields()["score"])
+        assertEquals(true, entry.fields()["supported"])
+        assertEquals("a line", entry.fields()["nearby"])
+    }
 }

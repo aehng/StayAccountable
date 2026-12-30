@@ -55,13 +55,25 @@ class ScreenEntry {
         found[word]?.let { it.count = maxOf(it.count, count) }
     }
 
-    /** Several checks of the same screen are one item, at the surest of them. */
-    fun picture(severity: Int, score: Double) {
+    /**
+     * Several checks of the same screen are one item, at the surest of them. A [quiet] one scored under the
+     * partner's level: it is kept, with its score, so that a more sensitive level can bring it back, but it
+     * alerts nobody and adds nothing to the score meanwhile.
+     */
+    fun picture(severity: Int, score: Double, quiet: Boolean = false, supported: Boolean = true, nearby: String? = null) {
         val before = found[PICTURE]
-        val detail = mapOf<String, Any>("context" to PICTURE, "score" to score)
-        if (before == null || severity > before.severity) add(PICTURE, severity, severity, before?.count ?: 0, detail)
+        // A picture that counts is never replaced by a quiet one, however much higher that one scored.
+        val better = before == null || if (before.quiet == quiet) score > (before.detail["score"] as Double) else before.quiet
+        if (better) {
+            val detail = mutableMapOf<String, Any>("context" to PICTURE, "score" to score, "supported" to supported)
+            if (nearby != null) detail["nearby"] = nearby
+            if (quiet) detail["quiet"] = true
+            add(PICTURE, severity, severity, before?.count ?: 0, detail)
+        }
         found.getValue(PICTURE).count++
     }
+
+    private val Item.quiet get() = detail["quiet"] == true
 
     private val held get() = found.values.any { it.plain } && found.values.none { !it.plain && it.severity >= 5 }
 
@@ -71,8 +83,10 @@ class ScreenEntry {
 
     val severity: Int
         get() {
-            val top = ranked.firstOrNull() ?: return 0
-            val more = ranked.drop(1).filterNot { it.harmless }
+            // An entry that is nothing but a quiet picture keeps its own score, for when it is brought back.
+            val counted = ranked.filterNot { it.quiet }.ifEmpty { ranked }
+            val top = counted.firstOrNull() ?: return 0
+            val more = counted.drop(1).filterNot { it.harmless }
             val quarters = top.counts * 4 + (more.getOrNull(0)?.counts ?: 0) * 2 + (more.getOrNull(1)?.counts ?: 0)
             return minOf(quarters / 4, if (held) Severity.HEALTH_CAP else 10)
         }
@@ -103,7 +117,7 @@ class ScreenEntry {
         fields["word"] = lead.word
         fields["severity"] = severity
         if (found.size > 1 || (!lead.picture && lead.count > 1)) fields["items"] = items()
-        if (!lead.picture && has(PICTURE)) fields["picture"] = true
+        if (!lead.picture && found[PICTURE]?.quiet == false) fields["picture"] = true
         // Shown as the list's level when context alone moved the score.
         if (found.size == 1 && lead.listed != lead.counts) fields["listed"] = lead.listed
         sketch?.let { fields["sketch"] = it }

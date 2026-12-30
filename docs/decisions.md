@@ -15,6 +15,7 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 | No pause, and no switch for the beta text log | The owner asked that text logging only ever stops automatically, on skipped apps and sites. |
 | Banking websites are skipped by reading the browser's address bar | Chrome, Samsung Internet, Firefox, Edge and Brave. Other browsers are read in full. The last seen site counts while the bar is scrolled away. |
 | While a skip request waits, matches are held where the partner cannot see them | They stay hidden however long it waits, appear if the partner declines or the person withdraws, and are deleted on approval. |
+| A flag in a browser names the website (its host, never the full address) | The partner can tell one page from another. Asked for by the owner. |
 | An app or site that sounds like a bank gets one suggestion to ask for a skip | Nothing is skipped on a guess. |
 | Google sign-in, and a Google account is the one that lasts | An email account can merge into it and keep its password; nothing unlinks Google. Firebase hides whether an email exists, so the app offers to keep the password after Google replaces it (it remembers `hasPassword` on the user). |
 | An unanswered request reminds the partner after 4 hours, 1 day and 4 days | Apps and sites only. Then it stops. |
@@ -43,6 +44,8 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 
 ## Checking pictures
 Every 10 seconds with the screen on (30 until 2026-12-29), in apps whose text is read, a picture of the screen goes to a 3.4 MB classifier on the phone and is then dropped. A flag holds only the app, time and score, at most once per app and severity in five minutes. A partner chooses the sensitivity. Flags start at 0.2 (most sensitive, the default), 0.3 (middle) or 0.9 (least sensitive), medium below 0.9 and high from 0.9. On 575 adult swimsuit listing photos the three flag 78%, 66% and 3% of worn ones and 16%, 9% and none of unworn ones. On adult catalogue photos of underwear and swimwear, 49% scored 0.2 or more and 10% 0.9 or more; on everyday photos, 2% and none. Skipped apps and sites are never pictured. Protected windows, such as a browser's private mode, give no picture.
+
+Since 2026-12-29 a match under 0.9 counts only when the screen also has a word from the list other than the affection words; six faint matches that day, none real, had no such word. Such a match is still recorded, marked unsupported, and never counts or alerts. Older records are judged by the words in the same entry. Each picture flag keeps one short line of its screen's text (the one the context model ranks highest), cleaned like other excerpts, so a partner has some context. All screen text is not stored.
 
 ## Windows judging
 

@@ -43,9 +43,9 @@ class PersonActivity : PartnerScreen() {
     // The level a word had before the last save, to take it back.
     private var saved: Pair<String, Int>? = null
     private val looked by lazy { Looked(this) }
-    // The screen the day's bar is on, and the sessions whose words have been shown.
+    // The screen the day's bar is on, and the days whose words have been shown.
     private var shotId: String? = null
-    private val opened = mutableSetOf<String>()
+    private val opened = mutableSetOf<Long>()
     private var filter = 0
     private var alerts: Map<String, Int> = ALERT_DEFAULTS
     private var preset = "balanced"
@@ -212,7 +212,7 @@ class PersonActivity : PartnerScreen() {
         pictures.text("Picture checking", bold = true, top = 0)
         for (level in Sensitivity.entries) {
             val (name, about) = when (level) {
-                Sensitivity.HIGH -> "Most sensitive" to "Flags most swimwear being worn and much underwear. Wrong more often."
+                Sensitivity.HIGH -> "Most sensitive" to "Flags most swimwear being worn and much underwear when the screen also has a word from the list. Wrong more often."
                 Sensitivity.MEDIUM -> "Middle" to "Fewer false alarms. Misses some swimwear and revealing pictures."
                 Sensitivity.LOW -> "Least sensitive" to "Only what the phone is very sure of. Misses the most."
             }
@@ -284,7 +284,7 @@ class PersonActivity : PartnerScreen() {
             "marked fine".takeIf { event.fine },
         ).joinToString(", ")
         val what = flagWhat(event)
-        rows[event.id] = row("${tag.label} $what in ${event.app}", context, tag) { flagId = event.id; open(FLAG_PAGE) }
+        rows[event.id] = row("${tag.label} $what in ${inApp(event)}", context, tag) { flagId = event.id; open(FLAG_PAGE) }
     }
 
     private fun LinearLayout.gapRow(gap: Break) {
@@ -352,18 +352,19 @@ class PersonActivity : PartnerScreen() {
             at = next.coerceIn(0, screens.size - 1)
             val shot = screens[at]
             val session = sessions.first { shot in it }
-            val key = session.first().id
+            // One tap shows the whole day, so each session does not need its own.
+            val key = midnight(shot.at)
             val open = key in opened
             shotId = shot.id
             looked.open(shot.event.id)
             scrub?.select(at)
             slider?.progress = at
-            slider?.contentDescription = "Flagged screen ${at + 1} of ${screens.size}: ${Tag.of(shot.severity).label}, ${shot.event.app}, ${clock(shot.at)}"
+            slider?.contentDescription = "Flagged screen ${at + 1} of ${screens.size}: ${Tag.of(shot.severity).label}, ${inApp(shot.event)}, ${clock(shot.at)}"
             count?.text = "${at + 1} of ${screens.size}"
             earlier?.run { isEnabled = at > 0; alpha = if (isEnabled) 1f else 0.4f }
             later?.run { isEnabled = at < screens.size - 1; alpha = if (isEnabled) 1f else 0.4f }
             preview.removeAllViews()
-            preview.screenCard(shot, open) { if (open) opened.remove(key) else opened.add(key); show(at) }
+            preview.screenCard(shot, open, screens.any { it.event.site.isNotEmpty() }) { if (open) opened.remove(key) else opened.add(key); show(at) }
             found.removeAllViews()
             if (open) found.wordsCard(shot)
             fine.removeAllViews()
@@ -406,7 +407,7 @@ class PersonActivity : PartnerScreen() {
     private fun plural(count: Int, noun: String) = "$count $noun${if (count == 1) "" else "s"}"
 
     /** One screen of the bar. Its words and sketch stay hidden until the middle is tapped. */
-    private fun LinearLayout.screenCard(shot: Screenful, open: Boolean, toggle: () -> Unit) {
+    private fun LinearLayout.screenCard(shot: Screenful, open: Boolean, sited: Boolean, toggle: () -> Unit) {
         val card = card()
         val head = card.add(LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }, 0)
         val tag = Tag.of(shot.severity)
@@ -420,7 +421,12 @@ class PersonActivity : PartnerScreen() {
             setTextColor(context.color(tag.text))
             background = context.box(tag.fill, 8)
         })
-        head.addView(TextView(context).apply {
+        val where = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, 0, 0)
+        }
+        head.addView(where)
+        where.addView(TextView(context).apply {
             // The time first, so a long app name is what gets cut short.
             text = "${clock(shot.at)} · ${shot.event.app}${data.deviceName(shot.event.device)?.let { " on $it" }.orEmpty()}"
             textSize = 15f
@@ -428,7 +434,14 @@ class PersonActivity : PartnerScreen() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(context.color(R.color.text))
-            setPadding(dp(10), 0, 0, 0)
+        })
+        // Kept on every screen of a day that has any site, so the bar below does not move.
+        if (sited) where.addView(TextView(context).apply {
+            text = shot.event.site.ifEmpty { " " }
+            textSize = 14f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.MIDDLE
+            setTextColor(context.color(R.color.text))
         })
         // One height whatever is on the screen, so the bar below never moves under a finger dragging it.
         val middle = LinearLayout(context).apply {
@@ -441,7 +454,7 @@ class PersonActivity : PartnerScreen() {
         card.addView(middle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(280)).apply { topMargin = dp(10) })
         if (!open) {
             middle.background = box(R.color.card, 16, R.color.outline, 2)
-            middle.contentDescription = "Tap to show this session"
+            middle.contentDescription = "Tap to show this day"
             middle.addView(TextView(context).apply {
                 text = "Tap to show"
                 textSize = 16f
@@ -451,7 +464,7 @@ class PersonActivity : PartnerScreen() {
             })
             return
         }
-        middle.contentDescription = "Sketch of the screen. Tap to hide this session"
+        middle.contentDescription = "Sketch of the screen. Tap to hide this day"
         // A computer records no snippet, so the word itself marks the place.
         val spots = shot.items.map { it.spot to it.snippet.ifEmpty { it.word } }
         if (shot.sketch.isEmpty()) middle.muted(if (shot.picture) "No picture was saved or sent, and there is no sketch." else "No sketch of this screen.")
@@ -469,6 +482,8 @@ class PersonActivity : PartnerScreen() {
             if (item.snippet.isNotEmpty()) card.text(item.snippet)
         }
         if (words.isEmpty()) card.text("A picture was flagged here. The phone judged it revealing or explicit. No picture was saved or sent.", top = 0)
+        // A line of the screen's own text, so a picture flag has some context.
+        for (item in shot.items) if (item.nearby.isNotEmpty()) card.text("Text near the picture: ${item.nearby}", top = 12)
     }
 
     // "Fine" covers the session shown and nothing else. It cannot be taken back, so more than one flag is asked about.

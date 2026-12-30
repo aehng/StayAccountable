@@ -28,7 +28,7 @@ public record FirebaseConfig(string ProjectId, string ApiKey, string AuthUrl, st
 public record Session(string Uid, string Email, string RefreshToken);
 
 /// <summary>One record under users/{uid}/events. The id is chosen here so a resend cannot duplicate it.</summary>
-public record Event(string Id, string Kind, string DeviceId, long At, string? Status, string? Word, int Severity, string? App, List<Item>? Items = null, string? Sketch = null, string? Spot = null, long? From = null, string? Visit = null, List<Shot>? Screens = null)
+public record Event(string Id, string Kind, string DeviceId, long At, string? Status, string? Word, int Severity, string? App, List<Item>? Items = null, string? Sketch = null, string? Spot = null, long? From = null, string? Visit = null, List<Shot>? Screens = null, string? Site = null)
 {
     private static string NewId() => Guid.NewGuid().ToString("N");
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -37,8 +37,8 @@ public record Event(string Id, string Kind, string DeviceId, long At, string? St
         new(NewId(), "usage", device, use.To, null, null, 0, use.App, From: use.From);
     public string Collection => Kind == "usage" ? "usage" : "events";
     public static Event StatusChange(string device, string status) => new(NewId(), "status", device, Now(), status, null, 0, null);
-    public static Event Detection(string device, string app, ScreenEntry entry, long? at = null, string? visit = null) =>
-        new(NewId(), "detection", device, at ?? Now(), null, entry.Lead, entry.Severity, app, entry.Items, entry.Sketch, Visit: visit, Screens: entry.Screens);
+    public static Event Detection(string device, string app, ScreenEntry entry, long? at = null, string? visit = null, string? site = null) =>
+        new(NewId(), "detection", device, at ?? Now(), null, entry.Lead, entry.Severity, app, entry.Items, entry.Sketch, Visit: visit, Screens: entry.Screens, Site: site);
 }
 
 /// <summary>Google matched an email account that Firebase will not join by itself: its password proves whose it is.</summary>
@@ -212,6 +212,9 @@ public class Cloud(FirebaseConfig config, Session? session = null)
         if (item.Context != null) into["context"] = Text(item.Context);
         if (item.Score is { } score) into["score"] = Real(score);
         if (item.Spot != null) into["spot"] = Text(item.Spot);
+        if (item.Quiet) into["quiet"] = Bool(true);
+        if (item.Supported is { } supported) into["supported"] = Bool(supported);
+        if (item.Nearby != null) into["nearby"] = Text(item.Nearby);
         // Set only when it held the score down, so a reader can say so.
         if (item.Health) into["health"] = Bool(true);
     }
@@ -257,6 +260,7 @@ public class Cloud(FirebaseConfig config, Session? session = null)
             if (e.Screens != null) fields["screens"] = List(e.Screens.Select(s => Map(new()
                 { ["at"] = Number(s.At), ["sketch"] = Text(s.Sketch), ["words"] = List(s.Words.Select(Text)) })));
             if (e.Visit != null) fields["visit"] = Text(e.Visit);
+            if (e.Site != null) fields["site"] = Text(e.Site);
             // Led by the strongest word, so a reader that knows nothing of lists still shows it.
             var items = e.Items ?? [];
             if (items.FirstOrDefault(i => i.Word == e.Word) is { } lead)
@@ -270,7 +274,7 @@ public class Cloud(FirebaseConfig config, Session? session = null)
                     if (i.Listed is { } level && level != i.Severity) item["listed"] = Number(level);
                     return Map(item);
                 }));
-                if (!picture && items.Any(i => i.Word == ScreenEntry.PictureWord)) fields["picture"] = Bool(true);
+                if (!picture && items.Any(i => i.Word == ScreenEntry.PictureWord && !i.Quiet)) fields["picture"] = Bool(true);
                 if (items.Count == 1 && lead.Listed is { } listed && listed != lead.Severity) fields["listed"] = Number(listed);
             }
         }

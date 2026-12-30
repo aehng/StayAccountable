@@ -56,3 +56,18 @@ public class PictureContextTests
         Assert.Equal("this line has the most words", PictureContext.Line(["a short line", "this line has the most words"], _ => null));
     }
 }
+
+public class UncountedPictureTests
+{
+    [Fact]
+    public void NeverReplacesOneThatCounts()
+    {
+        var entry = new ScreenEntry();
+        entry.Picture(5, 0.3, supported: true, nearby: "a line");
+        entry.Picture(5, 0.8, quiet: true, supported: false);
+        var item = Assert.Single(entry.Items);
+        Assert.Equal(0.3, item.Score);
+        Assert.True(item.Supported);
+        Assert.Equal("a line", item.Nearby);
+    }
+}
