@@ -11,6 +11,7 @@ import { getMessaging, getToken, isSupported } from 'https://www.gstatic.com/fir
 import { installGuide } from './install.js';
 import { appTotals, breaks, week } from './timeline.js';
 import { PRESETS, VISITS, arithmetic, context as contextName, presetOf, roles, rule, why } from './formula.js';
+import { sessions, shotsOf } from './day.js';
 import { BUTTON, CARD, FIELD, PICTURE, PLAIN, sketchOf, spotOf } from './sketch.js';
 
 // The word for a stretch without monitoring. Kept in one place: it has been changed before.
@@ -128,7 +129,7 @@ async function registerPush() {
 }
 
 // What the screens show. Live queries fill it and every change redraws.
-const state = { people: new Map(), partners: [], myPhone: '', filter: 0, find: '', group: null, choice: null, saved: null, from: '', revealed: null, creating: false };
+const state = { people: new Map(), partners: [], myPhone: '', filter: 0, find: '', group: null, choice: null, saved: null, from: '', shot: null, open: new Set(), creating: false };
 let stops = [];
 
 function watchPerson(uid, email) {
@@ -411,6 +412,13 @@ function personScreen(data, tab) {
   ];
 }
 
+function swipeRow(data) {
+  const shots = shotsOn(data, midnight(Date.now()));
+  if (shots.length < 2) return null;
+  const worst = worstOf(shots);
+  return row('Swipe through today', `${shots.length} flagged screens, opens on the worst`, { onclick: go(`#/person/${data.uid}/flag/${worst.event.id}`) });
+}
+
 function activity(data) {
   const jump = (id) => {
     state.filter = 0;
@@ -421,6 +429,7 @@ function activity(data) {
   };
   return [
     weekCard(data, jump),
+    swipeRow(data),
     choices(['Everything', 'High', MISSING], state.filter, (i) => { state.filter = i; render(); }),
     timeline(data),
   ];
@@ -475,8 +484,8 @@ function helpScreen(data, id) {
 }
 
 // Shapes where things sat, and the snippets where the flagged words were.
-function sketchCard(event) {
-  const sketch = sketchOf(event.sketch);
+function sketchView(shot) {
+  const sketch = sketchOf(shot.sketch);
   if (!sketch) return null;
   const place = (b) => `left:${b.x / 0.64}%;top:${b.y / 1.28}%;width:${b.w / 0.64}%;height:${b.h / 1.28}%`;
   // Text is drawn as its lines. Four stands for four or more: as many as fit at the usual spacing.
@@ -489,14 +498,11 @@ function sketchCard(event) {
   const shape = { [PICTURE]: 's-picture', [BUTTON]: 's-button', [FIELD]: 's-field', [CARD]: 's-card', [PLAIN]: 's-plain' };
   const draw = (b) => h('i', { class: shape[b.kind] ?? 's-text', style: place(b) }, shape[b.kind] ? [] : lines(b));
   // A computer records no snippet, so the word itself marks the place.
-  const spots = (event.items ?? [event]).map((i) => [spotOf(i.spot), i.snippet || i.word]).filter(([spot]) => spot);
-  return card(
-    muted('The screen at the first find. Lines are text, hills are pictures, round blocks are buttons. None of what they held is kept.'),
-    h('div', { class: sketch.tall < 1 ? 'sketch wide' : 'sketch', style: `aspect-ratio:1/${sketch.tall}` },
-      sketch.blocks.map(draw),
-      // Narrow things, such as a button, are widened enough to read.
-      spots.map(([b, text]) => h('span', { style: `left:${Math.min(b.x, 40) / 0.64}%;top:${b.y / 1.28}%;width:${Math.max(b.w, 24) / 0.64}%;height:${b.h / 1.28}%` }, text ?? ''))),
-  );
+  const spots = shot.items.map((i) => [spotOf(i.spot), i.snippet || i.word]).filter(([spot]) => spot);
+  return h('div', { class: sketch.tall < 1 ? 'sketch wide' : 'sketch', style: `aspect-ratio:1/${sketch.tall}` },
+    sketch.blocks.map(draw),
+    // Narrow things, such as a button, are widened enough to read.
+    spots.map(([b, text]) => h('span', { style: `left:${Math.min(b.x, 40) / 0.64}%;top:${b.y / 1.28}%;width:${Math.max(b.w, 24) / 0.64}%;height:${b.h / 1.28}%` }, text ?? '')));
 }
 
 // What made up the score and, when the server noted it, why this partner was or was not alerted.
@@ -511,49 +517,144 @@ function formulaCards(event, shown) {
       h('b', {}, `What made up the score: ${event.severity} of 10`),
       roles(parts).map(([p, role]) => h('p', {}, `${label(p)}: ${p.severity}, ${role}. `,
         h('span', { class: 'muted' }, `${contextName(p.context)}${p.listed != null && p.listed !== p.severity ? `, listed as ${p.listed}` : ''}.`))),
-      muted(arithmetic(parts)),
+      parts.length > 1 && muted(arithmetic(parts)),
       muted('High is 8 or more, Medium 5 to 7, Low under 5.'),
     ),
     told && card(h('b', {}, told.what === 'now' ? 'Why you were alerted' : 'Why you were not alerted'), muted(why(told))),
   ];
 }
 
-function flagScreen(data, id) {
-  const event = record(data).find((e) => e.id === id);
-  if (!event) return [muted('This entry is no longer in the record.')];
-  noteOpened(id);
+const flagsOn = (data, day) => record(data).filter((e) => e.kind === 'detection' && midnight(e.at) === day);
+const shotsOn = (data, day) => flagsOn(data, day).flatMap(shotsOf).sort((a, b) => a.at - b.at);
+// The one a day opens on: the worst, and the earliest of those.
+const worstOf = (shots) => shots.reduce((worst, shot) => (shot.severity > worst.severity ? shot : worst), shots[0]);
+
+// One screen of the bar. Its words and sketch stay out of the page until the middle is tapped.
+function screenCard(data, shot, open, toggle) {
+  const tag = severityTag(shot.severity);
+  return card(
+    h('div', { class: 'what' }, h('span', { class: `tag ${tag[0]}` }, tag[1]),
+      h('b', {}, `${shot.app} · ${clock(shot.at)}${onDevice(data, shot.event.deviceId)}`)),
+    !open ? h('button', { type: 'button', class: 'veil', onclick: toggle }, 'Tap to show')
+      : h('button', { type: 'button', class: 'revealed', 'aria-label': 'Hide this session', onclick: toggle },
+        sketchView(shot) ?? h('span', { class: 'muted' }, shot.picture ? 'No picture was saved or sent, and there is no sketch.' : 'No sketch of this screen.'),
+        h('span', { class: 'muted' }, 'Tap to hide')),
+  );
+}
+
+// What was found on it, under the bar so that the bar stays put.
+function wordsCard(shot) {
+  const words = shot.items.filter((i) => i.word !== 'picture' && i.context !== 'picture');
+  return card(
+    words.flatMap((i) => [h('b', { style: 'font-size:18px' }, `${i.word}${times(i)} · ${severityTag(i.severity)[1]}`), i.snippet && h('span', {}, i.snippet)]),
+    !words.length && h('span', {}, 'A picture was flagged here. The phone judged it revealing or explicit. No picture was saved or sent.'),
+  );
+}
+
+// About the whole entry the screen belongs to: what the phone made of it, and its score.
+function aboutEntry(data, event, open) {
   const tag = severityTag(event.severity);
-  const fine = event.fineAt ? muted('Marked as fine. It stays in the record.') : button('This was fine', () => attempt(updateDoc(
-    doc(db, 'users', data.uid, event.held ? 'held' : 'events', id), { fineAt: serverTimestamp(), fineBy: auth.currentUser.uid },
-  )), 'outlined');
-  if (event.context === 'picture') {
-    return [
-      h('h1', {}, `${tag[1]} picture in ${event.app}`),
-      muted(`${dayName(event.at)} at ${clock(event.at)}${onDevice(data, event.deviceId)}. The phone judged what was on screen to be revealing or explicit. Swimwear and underwear, such as in a shop, can set this off.`),
-      card(muted(`No picture was saved or sent. ${event.sketch ? 'The sketch below shows only where things sat.' : 'There is nothing to show beyond the app and the time.'}`)),
-      ...formulaCards(event, false),
-      sketchCard(event),
-      fine,
-    ];
-  }
+  const picture = event.context === 'picture';
   const moved = event.listed != null && severityTag(event.listed)[1] !== tag[1];
-  const shown = state.revealed === id;
   return [
-    h('h1', {}, `${tag[1]} ${what(event)} in ${event.app}`),
-    muted(`${dayName(event.at)} at ${clock(event.at)}${onDevice(data, event.deviceId)}. A word on screen does not show intent.`),
-    card(
-      h('b', {}, { likely: 'Context looks explicit', harmless: 'Context may be harmless', unclear: 'Context is unclear' }[event.context] ?? 'Context was not judged'),
-      muted(moved ? `Counted as ${tag[1]}, not ${severityTag(event.listed)[1]}. It still shows here.`
-        : 'The phone’s own guess. It never hides a match, but it can count it higher or lower.'),
-    ),
-    shown ? card(...(event.items
-      ? event.items.flatMap((i) => [h('b', { style: 'font-size:18px' }, `${i.word}${times(i)} · ${severityTag(i.severity)[1]}`), i.snippet && h('span', {}, i.snippet)])
-      : [h('b', { style: 'font-size:18px' }, event.word), h('span', {}, event.snippet ?? '')]), event.where && muted(`On screen: ${event.where}`))
-      : button(event.items?.length > 1 ? 'Tap to show what was found' : 'Tap to show the word', () => { state.revealed = id; render(); }, 'outlined'),
-    ...formulaCards(event, shown),
-    shown && sketchCard(event),
+    picture ? muted('Swimwear and underwear, such as in a shop, can set off a picture flag.')
+      : card(
+        h('b', {}, { likely: 'Context looks explicit', harmless: 'Context may be harmless', unclear: 'Context is unclear' }[event.context] ?? 'Context was not judged'),
+        muted(moved ? `Counted as ${tag[1]}, not ${severityTag(event.listed)[1]}. It still shows here.`
+          : 'The phone’s own guess. It never hides a match, but it can count it higher or lower.'),
+        open && event.where && muted(`On screen: ${event.where}`)),
+    ...formulaCards(event, open),
+    muted('A word on screen does not show intent. At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent.'),
+  ];
+}
+
+function markFine(data, events) {
+  const fine = { fineAt: serverTimestamp(), fineBy: auth.currentUser.uid };
+  return attempt(Promise.all(events.map((e) => updateDoc(doc(db, 'users', data.uid, e.held ? 'held' : 'events', e.id), fine))));
+}
+
+// Every flagged screen of one day on one bar, opened on the flag that was tapped.
+function flagScreen(data, id) {
+  const tapped = record(data).find((e) => e.id === id);
+  if (!tapped) return [muted('This entry is no longer in the record.')];
+  noteOpened(id);
+  const shots = shotsOn(data, midnight(tapped.at));
+  const groups = sessions(shots);
+  const sessionOf = (shot) => groups.find((group) => group.includes(shot));
+  let at = shots.findIndex((s) => s.id === state.shot);
+  if (at < 0) at = shots.indexOf(worstOf(shots.filter((s) => s.event.id === id)));
+
+  const preview = h('div', { class: 'group' });
+  const found = h('div', { class: 'group' });
+  const fine = h('div', { class: 'group' });
+  const about = h('div', { class: 'group' });
+  const marks = shots.map((s, i) => h('i', { class: `mark ${severityTag(s.severity)[0]}`, style: `left:${shots.length > 1 ? (i / (shots.length - 1)) * 100 : 50}%` }));
+  const place = (i) => (shots.length > 1 ? (i / (shots.length - 1)) * 100 : 50);
+  const bands = groups.map((group) => {
+    const first = shots.indexOf(group[0]);
+    const half = shots.length > 1 ? 45 / (shots.length - 1) : 50;
+    const from = Math.max(0, place(first) - half);
+    return h('i', { class: 'band', style: `left:${from}%;width:${Math.min(100, place(first + group.length - 1) + half) - from}%` });
+  });
+  const labels = h('div', { class: 'labels' });
+  const count = h('b', { 'aria-live': 'polite' });
+  const slider = input({ type: 'range', min: '0', max: String(shots.length - 1), step: '1', 'aria-label': 'Move through the flagged screens', oninput: (event) => show(Number(event.target.value)) });
+
+  function show(next) {
+    at = Math.max(0, Math.min(shots.length - 1, next));
+    const shot = shots[at];
+    const group = sessionOf(shot);
+    const key = group[0].id;
+    const open = state.open.has(key);
+    state.shot = shot.id;
+    noteOpened(shot.event.id);
+    slider.value = String(at);
+    slider.setAttribute('aria-valuetext', `${severityTag(shot.severity)[1]}, ${shot.app}, ${clock(shot.at)}`);
+    count.textContent = `${at + 1} of ${shots.length}`;
+    marks.forEach((mark, i) => mark.classList.toggle('on', i === at));
+    bands.forEach((band, i) => band.classList.toggle('on', groups[i] === group));
+    // Session times along the bar, the current one first, leaving out any that would overlap it.
+    const taken = [];
+    labels.replaceChildren(...[group, ...groups.filter((g) => g !== group)].map((g) => {
+      const x = (place(shots.indexOf(g[0])) + place(shots.indexOf(g.at(-1)))) / 2;
+      if (taken.some((other) => Math.abs(other - x) < 22)) return null;
+      taken.push(x);
+      return h('button', { type: 'button', class: g === group ? 'on' : '', style: `left:${x}%;transform:translateX(-${x}%)`, onclick: () => show(shots.indexOf(worstOf(g))) }, clock(g[0].at));
+    }).filter(Boolean));
+    preview.replaceChildren(screenCard(data, shot, open, () => {
+      if (open) state.open.delete(key); else state.open.add(key);
+      show(at);
+      preview.querySelector('button')?.focus();
+    }));
+    found.replaceChildren(...(open ? [wordsCard(shot)] : []));
+    about.replaceChildren(...aboutEntry(data, shot.event, open).filter(Boolean));
+    const flagged = [...new Set(group.map((s) => s.event))];
+    const unmarked = flagged.filter((e) => !e.fineAt);
+    const single = flagged.length === 1;
+    fine.replaceChildren(!unmarked.length ? muted('Marked as fine. It stays in the record.')
+      : button(single ? 'This was fine' : `The ${clock(group[0].at)} session was fine (${group.length} screens)`, () => {
+        if (!single && !confirm(`Mark all ${group.length} screens from the ${clock(group[0].at)} session as fine? This cannot be undone.`)) return;
+        markFine(data, unmarked);
+      }, 'outlined'));
+  }
+  show(at);
+
+  const day = dayName(tapped.at);
+  return [
+    h('h1', {}, `Flagged ${day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : day}`),
+    muted(`${shots.length} flagged screen${shots.length === 1 ? '' : 's'} in ${groups.length} session${groups.length === 1 ? '' : 's'}.`),
+    preview,
+    shots.length > 1 && card(
+      h('div', { class: 'scrub' }, bands, marks),
+      slider,
+      labels,
+      h('div', { class: 'steps' },
+        h('button', { type: 'button', class: 'step', 'aria-label': 'Earlier screen', onclick: () => show(at - 1) }, '‹'),
+        count,
+        h('button', { type: 'button', class: 'step', 'aria-label': 'Later screen', onclick: () => show(at + 1) }, '›'))),
+    found,
     fine,
-    muted('At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent.'),
+    about,
   ];
 }
 
@@ -801,7 +902,7 @@ function render() {
   }, label)));
 }
 
-addEventListener('hashchange', () => { state.revealed = null; state.choice = null; if (!location.hash.endsWith('/words')) state.saved = null; render(); });
+addEventListener('hashchange', () => { state.shot = null; state.open.clear(); state.choice = null; if (!location.hash.endsWith('/words')) state.saved = null; render(); });
 // Durations such as "not covered for" move on by themselves.
 setInterval(() => { if (auth.currentUser && !document.hidden) render(); }, 60000);
 

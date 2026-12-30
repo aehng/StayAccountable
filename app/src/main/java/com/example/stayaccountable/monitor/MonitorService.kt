@@ -242,6 +242,15 @@ class MonitorService : AccessibilityService() {
                 rootInActiveWindow?.let { collect(it, emptyList(), seen, intArrayOf(MAX_NODES), boxes) }
                 if (!pictured(app, seen)) new.entry.sketch = sketch(boxes)
             }
+            // The first picture on a screen other than the first keeps that screen's sketch too.
+            val first = into.entry.sketch
+            if (first != null && !into.entry.has("picture")) {
+                val seen = ArrayList<Seen>()
+                val boxes = ArrayList<Box>()
+                rootInActiveWindow?.let { collect(it, emptyList(), seen, intArrayOf(MAX_NODES), boxes) }
+                val here = sketch(boxes)
+                if (!pictured(app, seen) && here != first) into.entry.screen(System.currentTimeMillis(), here, listOf("picture"))
+            }
             into.entry.picture(severity, score.toDouble())
             keep(into)
         }
@@ -309,6 +318,10 @@ class MonitorService : AccessibilityService() {
             val first = !current.read
             current.read = true
             if (current.entry.sketch == null) current.entry.sketch = sketch(boxes)
+            // A later screen with something new on it keeps its own sketch, with the words placed on it.
+            val here = if (!first && found.keys.any { !current.entry.has(it.word) }) sketch(boxes) else null
+            val other = here != null && here != current.entry.sketch
+            val added = ArrayList<String>()
             // Scrolled down, an article loses its health words; on one website the entry remembers them.
             val healthScreen = Severity.isHealthPage(screen)
             if (healthScreen) current.health = true
@@ -320,14 +333,18 @@ class MonitorService : AccessibilityService() {
                     // A harmless first use, or one on a health page, must not speak for a later one.
                     if (!current.entry.opensTo(word.word, health)) continue
                 }
-                val described = describe(word.word, seen, place = first, current.judged) ?: if (known) continue else emptyMap()
+                val described = describe(word.word, seen, place = first || (other && !known), current.judged) ?: if (known) continue else emptyMap()
                 val detail = if (health) described + ("health" to true) else described
                 judged += "${word.word}:${detail["context"]}:${detail["score"]}"
                 // Explicit context makes it high and harmless context lowers it.
                 val severity = Severity.inContext(word.severity, detail["context"] as? String, word.word, detail["snippet"] as? String ?: "")
                 if (known) current.entry.offer(word.word, severity, word.severity, detail)
-                else current.entry.add(word.word, severity, word.severity, times, detail)
+                else {
+                    current.entry.add(word.word, severity, word.severity, times, detail)
+                    added += word.word
+                }
             }
+            if (other) current.entry.screen(System.currentTimeMillis(), here!!, added)
             if (current.entry.severity > 0) keep(current)
         }
         Tuning.record(this, label, screen, found.keys.map { it.word } + judged, nodes, millis)

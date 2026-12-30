@@ -2,10 +2,14 @@ package com.example.stayaccountable.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.graphics.Typeface
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
 import androidx.activity.addCallback
 import com.example.stayaccountable.R
 import com.example.stayaccountable.data.ALERT_DEFAULTS
@@ -17,6 +21,7 @@ import com.stayaccountable.engine.AppSession
 import com.stayaccountable.engine.Break
 import com.stayaccountable.engine.Formula
 import com.stayaccountable.engine.Sensitivity
+import com.stayaccountable.engine.Sessions
 import com.stayaccountable.engine.Timeline
 import com.stayaccountable.engine.appTotals
 import java.util.TimeZone
@@ -37,7 +42,9 @@ class PersonActivity : PartnerScreen() {
     // The level a word had before the last save, to take it back.
     private var saved: Pair<String, Int>? = null
     private val looked by lazy { Looked(this) }
-    private var showWord = false
+    // The screen the day's bar is on, and the sessions whose words have been shown.
+    private var shotId: String? = null
+    private val opened = mutableSetOf<String>()
     private var filter = 0
     private var alerts: Map<String, Int> = ALERT_DEFAULTS
     private var preset = "balanced"
@@ -61,6 +68,7 @@ class PersonActivity : PartnerScreen() {
         flagId = savedInstanceState?.getString("flag") ?: flag ?: help.orEmpty()
         tab = savedInstanceState?.getInt("tab") ?: ACTIVITY
         word = savedInstanceState?.getString("word").orEmpty()
+        shotId = savedInstanceState?.getString("shot")
         onBackPressedDispatcher.addCallback(this) { if (page == PERSON) finish() else open(parent()) }
     }
 
@@ -69,6 +77,7 @@ class PersonActivity : PartnerScreen() {
         outState.putString("flag", flagId)
         outState.putInt("tab", tab)
         outState.putString("word", word)
+        outState.putString("shot", shotId)
         super.onSaveInstanceState(outState)
     }
 
@@ -94,7 +103,10 @@ class PersonActivity : PartnerScreen() {
         if (page == PERSON) place = scrolled
         if (next != WORDS) saved = null
         page = next
-        showWord = false
+        if (next == PERSON) {
+            shotId = null
+            opened.clear()
+        }
         choice = null
         render()
         scrollTo(if (next == PERSON) place else 0)
@@ -105,7 +117,7 @@ class PersonActivity : PartnerScreen() {
         val column = column()
         rows.clear()
         when (page) {
-            FLAG_PAGE -> column.flag()
+            FLAG_PAGE -> column.day()
             HELP_PAGE -> column.helpAsked()
             MISSED -> column.missingAbout()
             REQUESTS -> column.requests()
@@ -143,6 +155,14 @@ class PersonActivity : PartnerScreen() {
                 week.add(WeekView(context, Timeline.week(data.moments, now, TimeZone.getDefault()), ::jump), 0)
                 week.key()
                 week.muted("Tap a $MISSING spell or a dot to jump to it.", size = 12f)
+                val today = flagged(midnight(now))
+                if (today.size > 1) {
+                    row("Swipe through today", "${today.size} flagged screens, opens on the worst") {
+                        flagId = worst(today).event.id
+                        shotId = worst(today).id
+                        open(FLAG_PAGE)
+                    }
+                }
                 choices(listOf("Everything", "High", MISSING), filter) { filter = it; render() }
                 timeline()
             }
@@ -296,62 +316,193 @@ class PersonActivity : PartnerScreen() {
         view.post { scrollTo(view.top - dp(120)) }
     }
 
-    private fun LinearLayout.flag() {
+    private fun flagged(day: Long) = data.record
+        .filter { it.kind == "detection" && midnight(it.at) == day }.flatMap(::screensOf).sortedBy { it.at }
+
+    // The one a day opens on: the worst, and the earliest of those.
+    private fun worst(screens: List<Screenful>) = screens.maxByOrNull { it.severity }!!
+
+    /** Every flagged screen of one day on one bar, opened on the flag that was tapped. */
+    private fun LinearLayout.day() {
         backToPerson()
-        val event = data.record.firstOrNull { it.id == flagId } ?: return run { muted("This entry is no longer in the record.") }
-        looked.open(event.id)
-        val tag = Tag.of(event.severity)
-        if (event.context == "picture") return pictureFlag(event, tag)
-        title("${tag.label} ${flagWhat(event)} in ${event.app}")
-        muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. A word on screen does not show intent.")
-        val guess = card()
-        guess.text(
-            when (event.context) {
-                "likely" -> "Context looks explicit"
-                "harmless" -> "Context may be harmless"
-                "unclear" -> "Context is unclear"
-                else -> "Context was not judged"
-            },
-            bold = true,
-            top = 0,
-        )
-        guess.muted(
-            if (event.listed != null && Tag.of(event.listed) != tag) "Counted as ${tag.label}, not ${Tag.of(event.listed).label}. It still shows here."
-            else "The phone’s own guess. It never hides a match, but it can count it higher or lower.",
-        )
-        if (showWord) {
-            val shownWord = card()
-            if (event.items.isEmpty()) {
-                shownWord.text(event.word, 18f, bold = true, top = 0)
-                if (event.snippet.isNotEmpty()) shownWord.text(event.snippet)
-            }
-            for ((index, item) in event.items.withIndex()) {
-                val times = if (item.count > 1 && item.word != "picture") " ×${item.count}" else ""
-                shownWord.text("${item.word}$times · ${Tag.of(item.severity).label}", 18f, bold = true, top = if (index == 0) 0 else 12)
-                if (item.snippet.isNotEmpty()) shownWord.text(item.snippet)
-            }
-            if (event.where.isNotEmpty()) shownWord.muted("On screen: ${event.where}")
-            // A computer records no snippet, so the word itself marks the place.
-            val spots = if (event.items.isEmpty()) listOf(event.spot to event.snippet.ifEmpty { event.word })
-                else event.items.map { it.spot to it.snippet.ifEmpty { it.word } }
-            sketchCard(event.sketch, spots)
-        } else {
-            button(if (event.items.size > 1) "Tap to show what was found" else "Tap to show the word", Kind.OUTLINED) { showWord = true; render() }
+        val tapped = data.record.firstOrNull { it.id == flagId && it.kind == "detection" }
+            ?: return run { muted("This entry is no longer in the record.") }
+        val screens = flagged(midnight(tapped.at))
+        val sessions = Sessions.group(screens) { it.at }
+        var at = screens.indexOfFirst { it.id == shotId }.takeIf { it >= 0 }
+            ?: screens.indexOf(worst(screens.filter { it.event.id == tapped.id }))
+        val day = dayName(tapped.at).let { if (it == "Today" || it == "Yesterday") it.lowercase() else it }
+        title("Flagged $day")
+        muted("${plural(screens.size, "flagged screen")} in ${plural(sessions.size, "session")}.")
+
+        val preview = group()
+        var scrub: ScrubView? = null
+        var slider: SeekBar? = null
+        var count: TextView? = null
+        var earlier: View? = null
+        var later: View? = null
+        val bar = if (screens.size > 1) card() else null
+        val found = group()
+        val fine = group()
+        val about = group()
+
+        fun show(next: Int) {
+            at = next.coerceIn(0, screens.size - 1)
+            val shot = screens[at]
+            val session = sessions.first { shot in it }
+            val key = session.first().id
+            val open = key in opened
+            shotId = shot.id
+            looked.open(shot.event.id)
+            scrub?.select(at)
+            slider?.progress = at
+            slider?.contentDescription = "Flagged screen ${at + 1} of ${screens.size}: ${Tag.of(shot.severity).label}, ${shot.event.app}, ${clock(shot.at)}"
+            count?.text = "${at + 1} of ${screens.size}"
+            earlier?.run { isEnabled = at > 0; alpha = if (isEnabled) 1f else 0.4f }
+            later?.run { isEnabled = at < screens.size - 1; alpha = if (isEnabled) 1f else 0.4f }
+            preview.removeAllViews()
+            preview.screenCard(shot, open) { if (open) opened.remove(key) else opened.add(key); show(at) }
+            found.removeAllViews()
+            if (open) found.wordsCard(shot)
+            fine.removeAllViews()
+            fine.fineButton(session)
+            about.removeAllViews()
+            about.aboutEntry(shot.event, open)
         }
-        formulaCards(event, showWord)
-        if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
-        else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }
-        muted("At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent.", top = 16, size = 13f)
+
+        bar?.run {
+            scrub = add(ScrubView(context, screens.map { it.at to it.severity }, sessions.map { it.size }) { if (it != at) show(it) }, 0)
+            slider = add(SeekBar(context).apply {
+                max = screens.size - 1
+                minimumHeight = dp(44)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(view: SeekBar, progress: Int, fromUser: Boolean) { if (fromUser && progress != at) show(progress) }
+                    override fun onStartTrackingTouch(view: SeekBar) = Unit
+                    override fun onStopTrackingTouch(view: SeekBar) = Unit
+                })
+            }, 4)
+            val steps = add(LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }, 4)
+            fun step(label: String, about: String, by: Int) = TextView(context).apply {
+                text = label
+                textSize = 24f
+                gravity = Gravity.CENTER
+                contentDescription = about
+                setTextColor(context.color(R.color.primary))
+                background = context.box(R.color.card, 24, R.color.primary)
+                setOnClickListener { show(at + by) }
+            }
+            earlier = step("‹", "Earlier screen", -1).also { steps.addView(it, LinearLayout.LayoutParams(dp(48), dp(48))) }
+            count = TextView(context).apply { gravity = Gravity.CENTER; textSize = 15f; setTextColor(context.color(R.color.text)) }
+                .also { steps.addView(it, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) }
+            later = step("›", "Later screen", 1).also { steps.addView(it, LinearLayout.LayoutParams(dp(48), dp(48))) }
+        }
+        show(at)
     }
 
-    private fun LinearLayout.pictureFlag(event: Event, tag: Tag) {
-        title("${tag.label} picture in ${event.app}")
-        muted("${whenText(event.at)}${data.deviceName(event.device)?.let { " on $it" }.orEmpty()}. The phone judged what was on screen to be revealing or explicit. Swimwear and underwear, such as in a shop, can set this off.")
-        card().text("No picture was saved or sent. ${if (event.sketch.isEmpty()) "There is nothing to show beyond the app and the time." else "The sketch below shows only where things sat."}", top = 0)
-        formulaCards(event, false)
-        sketchCard(event.sketch, emptyList())
-        if (event.fine) muted("Marked as fine. It stays in the record.", top = 12)
-        else button("This was fine", Kind.OUTLINED) { Repo.markFine(data.uid, event).addOnFailureListener(::failed) }
+    private fun plural(count: Int, noun: String) = "$count $noun${if (count == 1) "" else "s"}"
+
+    /** One screen of the bar. Its words and sketch stay hidden until the middle is tapped. */
+    private fun LinearLayout.screenCard(shot: Screenful, open: Boolean, toggle: () -> Unit) {
+        val card = card()
+        val head = card.add(LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }, 0)
+        val tag = Tag.of(shot.severity)
+        head.addView(TextView(context).apply {
+            text = tag.label
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            minWidth = dp(64)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            setTextColor(context.color(tag.text))
+            background = context.box(tag.fill, 8)
+        })
+        head.addView(TextView(context).apply {
+            text = "${shot.event.app} · ${clock(shot.at)}${data.deviceName(shot.event.device)?.let { " on $it" }.orEmpty()}"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(context.color(R.color.text))
+            setPadding(dp(10), 0, 0, 0)
+        })
+        // One height whatever is on the screen, so the bar below never moves under a finger dragging it.
+        val middle = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { toggle() }
+        }
+        card.addView(middle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(280)).apply { topMargin = dp(10) })
+        if (!open) {
+            middle.background = box(R.color.card, 16, R.color.outline, 2)
+            middle.contentDescription = "Tap to show this session"
+            middle.addView(TextView(context).apply {
+                text = "Tap to show"
+                textSize = 16f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(context.color(R.color.primary))
+            })
+            return
+        }
+        middle.contentDescription = "Sketch of the screen. Tap to hide this session"
+        // A computer records no snippet, so the word itself marks the place.
+        val spots = shot.items.map { it.spot to it.snippet.ifEmpty { it.word } }
+        if (shot.sketch.isEmpty()) middle.muted(if (shot.picture) "No picture was saved or sent, and there is no sketch." else "No sketch of this screen.")
+        else middle.addView(SketchView(context, shot.sketch, spots, dp(250)), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        middle.muted("Tap to hide", size = 13f)
+    }
+
+    /** What was found on it, under the bar so that the bar stays put. */
+    private fun LinearLayout.wordsCard(shot: Screenful) {
+        val card = card()
+        val words = shot.items.filter { it.word != "picture" && it.context != "picture" }
+        for ((index, item) in words.withIndex()) {
+            val times = if (item.count > 1) " ×${item.count}" else ""
+            card.text("${item.word}$times · ${Tag.of(item.severity).label}", 18f, bold = true, top = if (index == 0) 0 else 12)
+            if (item.snippet.isNotEmpty()) card.text(item.snippet)
+        }
+        if (words.isEmpty()) card.text("A picture was flagged here. The phone judged it revealing or explicit. No picture was saved or sent.", top = 0)
+    }
+
+    // "Fine" covers the session shown and nothing else. It cannot be taken back, so more than one flag is asked about.
+    private fun LinearLayout.fineButton(session: List<Screenful>) {
+        val flags = session.map { it.event }.distinctBy { it.id }
+        val unmarked = flags.filterNot { it.fine }
+        if (unmarked.isEmpty()) return run { muted("Marked as fine. It stays in the record.", top = 4) }
+        val start = clock(session.first().at)
+        fun mark() = unmarked.forEach { Repo.markFine(data.uid, it).addOnFailureListener(::failed) }
+        if (flags.size == 1) button("This was fine", Kind.OUTLINED, 0) { mark() }
+        else button("The $start session was fine (${session.size} screens)", Kind.OUTLINED, 0) {
+            confirm("Mark this session as fine?", "All ${session.size} screens from the $start session. This cannot be undone.", "Mark as fine") { mark() }
+        }
+    }
+
+    /** About the whole entry the screen belongs to: what the phone made of it, and its score. */
+    private fun LinearLayout.aboutEntry(event: Event, open: Boolean) {
+        val tag = Tag.of(event.severity)
+        if (event.context == "picture") muted("Swimwear and underwear, such as in a shop, can set off a picture flag.", top = 12)
+        else {
+            val guess = card()
+            guess.text(
+                when (event.context) {
+                    "likely" -> "Context looks explicit"
+                    "harmless" -> "Context may be harmless"
+                    "unclear" -> "Context is unclear"
+                    else -> "Context was not judged"
+                },
+                bold = true,
+                top = 0,
+            )
+            guess.muted(
+                if (event.listed != null && Tag.of(event.listed) != tag) "Counted as ${tag.label}, not ${Tag.of(event.listed).label}. It still shows here."
+                else "The phone’s own guess. It never hides a match, but it can count it higher or lower.",
+            )
+            if (open && event.where.isNotEmpty()) guess.muted("On screen: ${event.where}")
+        }
+        formulaCards(event, open)
+        muted("A word on screen does not show intent. At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent.", top = 16, size = 13f)
     }
 
     /**
@@ -373,20 +524,12 @@ class PersonActivity : PartnerScreen() {
             made.text("$name: ${part.severity}, $role.", top = 8)
             made.muted("${Formula.context(part.context)}$listed.", top = 1, size = 13f)
         }
-        made.muted(Formula.arithmetic(parts.map { it.first }), top = 8)
+        if (parts.size > 1) made.muted(Formula.arithmetic(parts.map { it.first }), top = 8)
         made.muted("High is 8 or more, Medium 5 to 7, Low under 5.")
         val told = event.told ?: return
         val why = card()
         why.text(if (told.what == "now") "Why you were alerted" else "Why you were not alerted", bold = true, top = 0)
         why.muted(Formula.why(told.what, told.preset, told.why))
-    }
-
-    private fun LinearLayout.sketchCard(sketch: String, spots: List<Pair<String, String>>) {
-        if (sketch.isEmpty()) return
-        val card = card()
-        card.muted("The screen at the first find. Lines are text, hills are pictures, round blocks are buttons. None of what they held is kept.", top = 0)
-        card.addView(SketchView(context, sketch, spots))
-        (card.getChildAt(card.childCount - 1).layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL
     }
 
     private fun LinearLayout.missingAbout() {

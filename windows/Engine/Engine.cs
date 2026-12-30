@@ -190,9 +190,18 @@ public record Item(
 /// harmless unless it is the strongest thing there. A screen of health or anatomy writing is held at Medium:
 /// the words it uses plainly count 7 at most, and so does the screen, unless something else there counts 5 or more.
 /// </summary>
+/// <summary>A later screen of an entry: its sketch, and the words first seen on it.</summary>
+public record Shot(long At, string Sketch, List<string> Words);
+
 public class ScreenEntry
 {
     public const string PictureWord = "picture";
+    /// <summary>
+    /// The most screens one entry keeps a sketch of, the first included. All are kept for now. Lower it if storage
+    /// gets tight: the worst are kept, and the words of the rest are still recorded. As the phone's.
+    /// </summary>
+    public const int MaxScreens = int.MaxValue;
+    private readonly List<Shot> later = new();
     private readonly Dictionary<string, Item> found = new();
 
     public bool Has(string word) => found.ContainsKey(word);
@@ -201,6 +210,20 @@ public class ScreenEntry
 
     /** The window as it was at the first find, as Sketch writes it. */
     public string? Sketch { get; set; }
+
+    /// <summary>Keeps the sketch of the window in which <paramref name="words"/> were first seen, when that was not the first.</summary>
+    public void Screen(long at, string sketch, IEnumerable<string> words)
+    {
+        var seen = words.ToList();
+        if (seen.Count > 0) later.Add(new Shot(at, sketch, seen));
+    }
+
+    // The worst of the later screens, as many as there is room for, in the order they were seen.
+    private List<Shot> Kept => later
+        .OrderByDescending(s => s.Words.Max(w => found.GetValueOrDefault(w)?.Severity ?? 0))
+        .Take(MaxScreens - 1).OrderBy(s => s.At).ToList();
+
+    public List<Shot>? Screens => later.Count > 0 ? Kept : null;
 
     public void Add(
         string word, int severity, int count, string? spot = null, string? snippet = null, string? where = null,
@@ -233,7 +256,10 @@ public class ScreenEntry
         get
         {
             var held = Held;
+            // A word whose screen there was no room for has no sketch to be placed on.
+            var unplaced = later.Except(Kept).SelectMany(s => s.Words).ToHashSet();
             return found.Values
+                .Select(i => unplaced.Contains(i.Word) ? i with { Spot = null } : i)
                 .Select(i => !held ? i with { Health = false }
                     : i.Severity <= Engine.Severity.HealthCap ? i
                     : i with { Severity = Engine.Severity.HealthCap, Listed = i.Listed ?? i.Severity })

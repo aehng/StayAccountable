@@ -12,6 +12,18 @@ public class ScreenEntryDetailTests
     }
 
     [Fact]
+    public void ALaterScreenWithSomethingNewKeepsItsOwnSketch()
+    {
+        var entry = With(("lingerie", 6, null), ("bikini", 2, null));
+        entry.Sketch = "~first";
+        entry.Screen(7, "~later", ["bikini"]);
+        entry.Screen(8, "~nothing", []);
+        var screen = Assert.Single(entry.Screens!);
+        Assert.Equal((7L, "~later", "bikini"), (screen.At, screen.Sketch, screen.Words.Single()));
+        Assert.Null(With(("lingerie", 6, null)).Screens);
+    }
+
+    [Fact]
     public void ItemsJudgedHarmlessAddNothingOnTopOfAnother() =>
         Assert.Equal(6, With(("lingerie", 6, null), ("sex", 5, "harmless"), ("breast", 3, "harmless")).Severity);
 

@@ -68,6 +68,7 @@ public class ClientTests
         entry.Add("cat", 8, 2, "KKTC", "a cat sat here", "typed in a text box", "likely", 9.5, listed: 3);
         entry.Add("dog", 4, 1, listed: 4);
         entry.Picture(5, 0.5);
+        entry.Screen(2_000, "~KBBBBB", ["dog"]);
         var words = Event.Detection("d1", "chrome", entry, 1_000, "visit-1");
         await cloud.Write(words);
         var alone = new ScreenEntry();
@@ -85,6 +86,9 @@ public class ClientTests
         Assert.Equal("KKTC", (string?)fields["spot"]!["stringValue"]);
         Assert.True((bool?)fields["picture"]!["booleanValue"]);
         Assert.Equal(3, fields["items"]!["arrayValue"]!["values"]!.AsArray().Count);
+        var screen = fields["screens"]!["arrayValue"]!["values"]![0]!["mapValue"]!["fields"]!;
+        Assert.Equal("~KBBBBB", (string?)screen["sketch"]!["stringValue"]);
+        Assert.Equal("dog", (string?)screen["words"]!["arrayValue"]!["values"]![0]!["stringValue"]);
 
         fields = (await cloud.Get($"users/{cloud.Uid}/events/{picture.Id}"))!["fields"]!;
         Assert.Equal("picture", (string?)fields["word"]!["stringValue"]);

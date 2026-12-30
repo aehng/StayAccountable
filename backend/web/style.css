@@ -77,3 +77,30 @@ input { min-height: 48px; width: 100%; padding: 0 12px; border: 1px solid var(--
 .sketch i.s-picture { background: rgba(127, 150, 165, 0.25) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath fill='%237f96a5' fill-opacity='.55' d='M0 100L35 45L55 70L72 55L100 100Z'/%3E%3Cellipse cx='75' cy='26' rx='9' ry='9' fill='%237f96a5' fill-opacity='.55'/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
 .sketch span { min-height: 1.3em; overflow: hidden; padding: 0 3px; font-size: 10px; line-height: 1.3; background: #ffe1a8; color: #14201e; }
 .sketch.wide { width: min(420px, 100%); }
+
+/* The day's flagged screens on one bar. */
+.group { display: flex; flex-direction: column; gap: 10px; }
+.group:empty { display: none; }
+.what { display: flex; align-items: center; gap: 10px; }
+.veil, .revealed { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 8px; color: inherit; font: inherit; text-align: center; background: none; }
+/* One height whatever is on the screen, so the bar below never moves under a finger dragging it. */
+.veil, .revealed { height: 270px; flex: none; }
+.veil { border: 2px dashed var(--outline); border-radius: 16px; color: var(--blue); font-weight: 700; }
+.revealed { border: 0; }
+.revealed .sketch { width: auto; height: 230px; flex: none; }
+.revealed .sketch.wide { width: 100%; height: auto; }
+.what b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.scrub { position: relative; height: 36px; margin: 0 8px; }
+.scrub i { position: absolute; }
+.scrub .band { top: 0; bottom: 0; border-radius: 6px; background: var(--low); }
+.scrub .band.on { background: var(--selected); }
+.scrub .mark { bottom: 4px; width: 5px; margin-left: -2.5px; height: 14px; border-radius: 3px; background: #7d8b96; }
+.scrub .mark.medium { height: 22px; background: var(--amber); }
+.scrub .mark.high { height: 32px; background: var(--red); }
+.scrub .mark.on { outline: 3px solid var(--blue); outline-offset: 2px; }
+input[type=range] { width: 100%; height: 36px; margin: 0; accent-color: var(--blue); touch-action: none; }
+.labels { position: relative; height: 32px; margin: 0 8px; }
+.labels button { position: absolute; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font-size: 13px; white-space: nowrap; }
+.labels button.on { font-weight: 700; }
+.steps { display: flex; align-items: center; justify-content: space-between; }
+.step { width: 44px; height: 44px; border-radius: 24px; border: 1.5px solid var(--blue); background: var(--card); color: var(--blue); font-size: 22px; font-weight: 700; }

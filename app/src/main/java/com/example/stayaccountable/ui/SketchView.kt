@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 
 /** Draws a [Sketch]: shapes where things sat, and the snippets where the flagged words were. */
 @SuppressLint("ViewConstructor")
-class SketchView(context: Context, sketch: String, spots: List<Pair<String, String>>) : View(context) {
+class SketchView(context: Context, sketch: String, spots: List<Pair<String, String>>, private val tallest: Int = Int.MAX_VALUE) : View(context) {
     private val decoded = Sketch.decode(sketch)
     private val spots = spots.mapNotNull { (spot, text) -> Sketch.box(spot)?.let { it to text } }
     private val density = resources.displayMetrics.density
@@ -82,7 +82,8 @@ class SketchView(context: Context, sketch: String, spots: List<Pair<String, Stri
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val width = min(MeasureSpec.getSize(widthMeasureSpec), ((if (decoded.first < 1) 360 else 240) * density).roundToInt())
+        val wide = min(MeasureSpec.getSize(widthMeasureSpec), ((if (decoded.first < 1) 360 else 240) * density).roundToInt())
+        val width = if (decoded.first > 0) min(wide, (tallest / decoded.first).toInt()) else wide
         setMeasuredDimension(width, (width * decoded.first).roundToInt())
     }
 

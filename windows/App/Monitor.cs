@@ -146,11 +146,20 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
             var healthScreen = Severity.IsHealthPage(shown.Text);
             sawHealth |= healthScreen;
             var health = healthScreen || (shown.Site != null && sawHealth);
+            // A later screen with something new on it keeps its own sketch, with the words placed on it.
+            var other = !first && shown.Sketch != null && shown.Sketch != current.Entry.Sketch
+                && found.Keys.Any(w => !current.Entry.Has(w.Text));
+            var added = new List<string>();
             foreach (var (word, times) in found)
             {
                 if (current.Entry.Has(word.Text)) current.Entry.Seen(word.Text, times);
-                else Add(current.Entry, word, times, shown, first, health);
+                else
+                {
+                    Add(current.Entry, word, times, shown, first || other, health);
+                    added.Add(word.Text);
+                }
             }
+            if (other) current.Entry.Screen(Now(), shown.Sketch!, added);
         }
         if (first || DateTime.UtcNow - lastLook >= LookEvery) Look(window, app, shown);
     }
@@ -199,6 +208,9 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
             if (!pictureRepeats.Allow($"picture{severity}", app, shown.Site)) return;
             current = Start(app, shown);
         }
+        // The first picture on a window other than the first keeps that window's sketch too.
+        if (!current.HasPicture && current.Sketch != null && shown.Sketch != null && shown.Sketch != current.Sketch)
+            current.Screen(Now(), shown.Sketch, [ScreenEntry.PictureWord]);
         current.Picture(severity, score);
     }
 

@@ -20,6 +20,16 @@ class ScreenEntry {
     /** The screen as it was at the first find, as [Sketch] writes it. */
     var sketch: String? = null
 
+    /** A later screen that turned up something the ones before it had not, with its own [Sketch]. */
+    private class Later(val at: Long, val sketch: String, val words: List<String>)
+
+    private val later = ArrayList<Later>()
+
+    /** Keeps the sketch of the screen on which [words] were first seen, when that was not the first screen. */
+    fun screen(at: Long, sketch: String, words: Collection<String>) {
+        if (words.isNotEmpty()) later.add(Later(at, sketch, words.toList()))
+    }
+
     fun has(word: String) = word in found
 
     fun add(word: String, severity: Int, listed: Int, count: Int, detail: Map<String, Any>) {
@@ -70,8 +80,16 @@ class ScreenEntry {
     /** `health` is recorded only when it held the score down, so a reader can say so. */
     private fun Item.recorded() = if (held) detail else detail - "health"
 
+    // The worst of the later screens, as many as there is room for, in the order they were seen.
+    private val kept get() = later.sortedByDescending { screen -> screen.words.maxOfOrNull { found[it]?.counts ?: 0 } ?: 0 }
+        .take(MAX_SCREENS - 1).sortedBy { it.at }
+
+    // A word whose screen there was no room for has no sketch to be placed on.
+    private val unplaced get() = (later - kept.toSet()).flatMapTo(HashSet()) { it.words }
+
     fun items(): List<Map<String, Any>> = ranked.map { item ->
-        item.recorded() + mapOf("word" to item.word, "severity" to item.counts, "count" to item.count) +
+        val recorded = if (item.word in unplaced) item.recorded() - "spot" else item.recorded()
+        recorded + mapOf("word" to item.word, "severity" to item.counts, "count" to item.count) +
             (if (item.listed != item.counts) mapOf("listed" to item.listed) else emptyMap())
     }
 
@@ -86,10 +104,16 @@ class ScreenEntry {
         // Shown as the list's level when context alone moved the score.
         if (found.size == 1 && lead.listed != lead.counts) fields["listed"] = lead.listed
         sketch?.let { fields["sketch"] = it }
+        if (later.isNotEmpty()) fields["screens"] = kept.map { mapOf("at" to it.at, "sketch" to it.sketch, "words" to it.words) }
         return fields
     }
 
-    private companion object {
-        const val PICTURE = "picture"
+    companion object {
+        /**
+         * The most screens one entry keeps a sketch of, the first included. All are kept for now. Lower it
+         * (10, say) if storage gets tight: the worst are kept, and the words of the rest are still recorded.
+         */
+        const val MAX_SCREENS = Int.MAX_VALUE
+        private const val PICTURE = "picture"
     }
 }
