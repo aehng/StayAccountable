@@ -14,7 +14,7 @@ data class Screenful(val event: Event, val id: String, val at: Long, val sketch:
  */
 fun screensOf(event: Event): List<Screenful> {
     val items = event.items.ifEmpty {
-        listOf(Item(event.word, event.severity, 1, event.snippet, event.spot, context = event.context.ifEmpty { null }))
+        listOf(Item(event.word, event.severity, 1, event.snippet, event.spot, context = event.context.ifEmpty { null }, nearby = event.nearby))
     }
     val moved = event.screens.flatMapTo(HashSet()) { it.words }
     val screens = listOf(Triple(event.at, event.sketch, items.filterNot { it.word in moved })) +

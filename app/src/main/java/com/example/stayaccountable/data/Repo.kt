@@ -34,6 +34,8 @@ data class Event(
     val message: String = "",
     /** Nothing but a picture that scored under the partner's level when it was saved. */
     val quiet: Boolean = false,
+    /** A line of text on the screen with a flagged picture, when the picture is all there is. */
+    val nearby: String = "",
     /** The website, when the app was a browser. */
     val site: String = "",
     /** Later screens in the same entry. The first screen's sketch is [sketch]. */
@@ -51,6 +53,7 @@ data class Item(
     val word: String, val severity: Int, val count: Int, val snippet: String, val spot: String = "",
     val context: String? = null, val listed: Int? = null, val health: Boolean = false, val score: Double? = null,
     val quiet: Boolean = false,
+    val nearby: String = "",
 )
 
 /** A request to leave [target] unread. [approved] is null until a partner decides. */
@@ -361,11 +364,12 @@ object Repo {
             Item(
                 it["word"] as? String ?: "", (it["severity"] as? Number)?.toInt() ?: 0,
                 (it["count"] as? Number)?.toInt() ?: 1, it["snippet"] as? String ?: "", it["spot"] as? String ?: "",
-                it["context"] as? String, (it["listed"] as? Number)?.toInt(), it["health"] == true, (it["score"] as? Number)?.toDouble(), it["quiet"] == true,
+                it["context"] as? String, (it["listed"] as? Number)?.toInt(), it["health"] == true, (it["score"] as? Number)?.toDouble(), it["quiet"] == true, it["nearby"] as? String ?: "",
             )
         },
         message = doc.getString("message").orEmpty(),
         site = doc.getString("site").orEmpty(),
+        nearby = doc.getString("nearby").orEmpty(),
         score = doc.getDouble("score"),
         quiet = doc.getBoolean("quiet") == true,
         screens = (doc.get("screens") as? List<*>).orEmpty().filterIsInstance<Map<*, *>>().map {

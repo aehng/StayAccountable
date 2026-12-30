@@ -20,7 +20,7 @@ export function sessions(shots) {
  */
 export function shotsOf(event) {
   const items = event.items?.length ? event.items : [{
-    word: event.word, severity: event.severity, snippet: event.snippet, spot: event.spot, context: event.context, count: 1,
+    word: event.word, severity: event.severity, snippet: event.snippet, spot: event.spot, context: event.context, nearby: event.nearby, count: 1,
   }];
   const later = event.screens ?? [];
   const moved = new Set(later.flatMap((screen) => screen.words));

@@ -578,6 +578,8 @@ function wordsCard(shot) {
   return card(
     words.flatMap((i) => [h('b', { style: 'font-size:18px' }, `${i.word}${times(i)} · ${severityTag(i.severity)[1]}`), i.snippet && h('span', {}, i.snippet)]),
     !words.length && h('span', {}, 'A picture was flagged here. The phone judged it revealing or explicit. No picture was saved or sent.'),
+    // A line of the screen's own text, so a picture flag has some context.
+    shot.items.filter((i) => i.nearby).map((i) => h('span', {}, `Text near the picture: ${i.nearby}`)),
   );
 }
 

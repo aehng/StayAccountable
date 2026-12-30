@@ -485,6 +485,8 @@ class PersonActivity : PartnerScreen() {
             if (item.snippet.isNotEmpty()) card.text(item.snippet)
         }
         if (words.isEmpty()) card.text("A picture was flagged here. The phone judged it revealing or explicit. No picture was saved or sent.", top = 0)
+        // A line of the screen's own text, so a picture flag has some context.
+        for (item in shot.items) if (item.nearby.isNotEmpty()) card.text("Text near the picture: ${item.nearby}", top = 12)
     }
 
     // "Fine" covers the session shown and nothing else. It cannot be taken back, so more than one flag is asked about.
