@@ -77,7 +77,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private bool sawHealth;
     private DateTime lastCheckIn;
     private Matcher matcher = new(words);
-    private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(10);
     private readonly Judge judge = new(AppContext.BaseDirectory);
     private readonly ImageJudge imageJudge = new(AppContext.BaseDirectory);
     private readonly RepeatFilter pictureRepeats = new(windowMs: 5 * 60_000);
@@ -133,7 +133,10 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         if (app == "LockApp" || Skips.Program(app)) return;
         var shown = ScreenReader.Look(window);
         if (shown.Private) return;
-        var found = matcher.Count(shown.Text);
+        var counted = matcher.Count(shown.Text);
+        // A word only in a web address path or a random code is not on the page.
+        var readable = Excerpt.Readable(matcher, counted.Keys, shown.Pieces.Select(piece => piece.Text).ToList());
+        var found = counted.Where(f => readable.Contains(f.Key)).ToDictionary(f => f.Key, f => f.Value);
         // Every word is noted, so that the same ones do not start another entry for a minute.
         var fresh = found.Keys.Count(w => repeats.Allow(w.Text, app, shown.Site)) > 0;
         if (open is { } previous && (previous.App != app || previous.Site != shown.Site)) Record();
@@ -201,7 +204,11 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         lastPicture = print;
         // Anything the most sensitive level would flag is saved, so that changing level can re-judge it.
         if (imageJudge.Score(picture) is not { } score || ImageCheck.Severity(score, Sensitivity.High) is not { } severity) return;
-        var quiet = ImageCheck.Severity(score, sensitivity) == null;
+        // A faint match counts only when the screen's own words back it up.
+        var texts = shown.Pieces.Select(piece => piece.Text).ToList();
+        var words = Excerpt.Readable(matcher, matcher.Count(shown.Text).Keys, texts);
+        var supported = ImageCheck.Supports(words.Select(word => word.Text));
+        var quiet = ImageCheck.Severity(score, sensitivity, supported) == null;
         var current = open is { } o && o.App == app && o.Site == shown.Site ? o.Entry : null;
         // Alone, a picture starts an entry only now and then. Kept apart by severity, so a faint match
         // does not hide a sure one that follows it.
@@ -213,7 +220,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         // The first picture on a window other than the first keeps that window's sketch too.
         if (!current.HasPicture && current.Sketch != null && shown.Sketch != null && shown.Sketch != current.Sketch)
             current.Screen(Now(), shown.Sketch, [ScreenEntry.PictureWord]);
-        current.Picture(severity, score, quiet);
+        current.Picture(severity, score, quiet, supported, PictureContext.Line(texts, line => judge.Of(line)?.Score));
     }
 
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -245,6 +252,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     {
         if (open is not { } done) return;
         open = null;
+        if (!done.Entry.WorthRecording) return;
         outbox.Add(Event.Detection(store.DeviceId, done.App, done.Entry, done.At, done.Visit, done.Site));
     }
 

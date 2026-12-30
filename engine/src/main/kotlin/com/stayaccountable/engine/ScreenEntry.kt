@@ -60,10 +60,13 @@ class ScreenEntry {
      * partner's level: it is kept, with its score, so that a more sensitive level can bring it back, but it
      * alerts nobody and adds nothing to the score meanwhile.
      */
-    fun picture(severity: Int, score: Double, quiet: Boolean = false) {
+    fun picture(severity: Int, score: Double, quiet: Boolean = false, supported: Boolean = true, nearby: String? = null) {
         val before = found[PICTURE]
-        if (before == null || score > (before.detail["score"] as Double)) {
-            val detail = mutableMapOf<String, Any>("context" to PICTURE, "score" to score)
+        // A picture that counts is never replaced by a quiet one, however much higher that one scored.
+        val better = before == null || if (before.quiet == quiet) score > (before.detail["score"] as Double) else before.quiet
+        if (better) {
+            val detail = mutableMapOf<String, Any>("context" to PICTURE, "score" to score, "supported" to supported)
+            if (nearby != null) detail["nearby"] = nearby
             if (quiet) detail["quiet"] = true
             add(PICTURE, severity, severity, before?.count ?: 0, detail)
         }
@@ -87,6 +90,9 @@ class ScreenEntry {
             val quarters = top.counts * 4 + (more.getOrNull(0)?.counts ?: 0) * 2 + (more.getOrNull(1)?.counts ?: 0)
             return minOf(quarters / 4, if (held) Severity.HEALTH_CAP else 10)
         }
+
+    /** Mild words alone, and medium ones the model judged harmless, are not worth a record. */
+    val worthRecording: Boolean get() = severity >= MIN_RECORDED
 
     /** `health` is recorded only when it held the score down, so a reader can say so. */
     private fun Item.recorded() = if (held) detail else detail - "health"
@@ -126,5 +132,6 @@ class ScreenEntry {
          */
         const val MAX_SCREENS = Int.MAX_VALUE
         private const val PICTURE = "picture"
+        private const val MIN_RECORDED = 4
     }
 }

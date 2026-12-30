@@ -213,6 +213,8 @@ public class Cloud(FirebaseConfig config, Session? session = null)
         if (item.Score is { } score) into["score"] = Real(score);
         if (item.Spot != null) into["spot"] = Text(item.Spot);
         if (item.Quiet) into["quiet"] = Bool(true);
+        if (item.Supported is { } supported) into["supported"] = Bool(supported);
+        if (item.Nearby != null) into["nearby"] = Text(item.Nearby);
         // Set only when it held the score down, so a reader can say so.
         if (item.Health) into["health"] = Bool(true);
     }

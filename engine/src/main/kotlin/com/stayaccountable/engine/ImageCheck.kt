@@ -22,6 +22,10 @@ enum class Sensitivity(val key: String, val from: Float) {
 /** The rules for checking pictures of the screen. The model itself runs in the app. */
 object ImageCheck {
     private const val SURE = 0.9f
+    private val AFFECTION = setOf("kiss", "flirt", "romance")
+
+    /** Whether the listed words on a screen back up a faint picture. Everyday affection words do not. */
+    fun supports(words: Collection<String>): Boolean = words.any { it !in AFFECTION }
 
     /** The model sees one square at a time, so a tall or wide screen is checked end by end. */
     fun squares(width: Int, height: Int): List<Square> {
@@ -36,10 +40,11 @@ object ImageCheck {
 
     /**
      * The severity to record for [score], or null for no flag. A faint score counts as medium, which by
-     * default waits for the daily summary.
+     * default waits for the daily summary. A faint picture counts only when the screen's words support it
+     * ([supports]); without them, faint scores were wrong far more often than right.
      */
-    fun severity(score: Float, level: Sensitivity): Int? = when {
-        score < level.from -> null
+    fun severity(score: Float, level: Sensitivity, supported: Boolean = true): Int? = when {
+        score < level.from || (score < SURE && !supported) -> null
         score >= SURE -> 9
         else -> 5
     }

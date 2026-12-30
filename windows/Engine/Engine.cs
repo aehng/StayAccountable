@@ -182,7 +182,8 @@ public static class Severity
 /// <summary>One thing found on a screen. <see cref="Listed"/> is the word list's level before context.</summary>
 public record Item(
     string Word, int Severity, int Count, string? Spot = null, string? Snippet = null, string? Where = null,
-    string? Context = null, double? Score = null, int? Listed = null, bool Health = false, bool Quiet = false);
+    string? Context = null, double? Score = null, int? Listed = null, bool Health = false, bool Quiet = false,
+    bool? Supported = null, string? Nearby = null);
 
 /// <summary>A later screen of an entry: its sketch, and the words first seen on it.</summary>
 public record Shot(long At, string Sketch, List<string> Words);
@@ -241,18 +242,25 @@ public class ScreenEntry
     /// under the partner's level: kept with its score so a more sensitive level can bring it back, but it adds
     /// nothing to the score meanwhile.
     /// </summary>
-    public void Picture(int severity, double score, bool quiet = false)
+    public void Picture(int severity, double score, bool quiet = false, bool supported = true, string? nearby = null)
     {
         var before = found.GetValueOrDefault(PictureWord);
         var checks = (before?.Count ?? 0) + 1;
-        found[PictureWord] = before == null || score > before.Score
-            ? new Item(PictureWord, severity, checks, Context: PictureWord, Score: score, Quiet: quiet)
+        // A picture that counts is never replaced by a quiet one, however much higher that one scored.
+        var better = before == null || (before.Quiet == quiet ? score > before.Score : before.Quiet);
+        found[PictureWord] = better
+            ? new Item(PictureWord, severity, checks, Context: PictureWord, Score: score, Quiet: quiet, Supported: supported, Nearby: nearby)
             : before with { Count = checks };
     }
 
     private static bool Plain(Item item) => item.Health && Engine.Severity.IsClinical(item.Word);
 
     private bool Held => found.Values.Any(Plain) && !found.Values.Any(i => !Plain(i) && i.Severity >= 5);
+
+    private const int MinRecorded = 4;
+
+    /** Mild words alone, and medium ones the model judged harmless, are not worth a record. */
+    public bool WorthRecording => found.Count > 0 && Severity >= MinRecorded;
 
     /** Strongest first, as they count. Health is kept only when it held the score down. */
     public List<Item> Items

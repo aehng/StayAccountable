@@ -3,7 +3,7 @@ import test from 'node:test';
 import { rejudge } from '../web/rejudge.js';
 import { shotsOf } from '../web/day.js';
 
-const alone = { id: 'a', kind: 'detection', context: 'picture', word: 'picture', severity: 5, score: 0.25 };
+const alone = { id: 'a', kind: 'detection', context: 'picture', word: 'picture', severity: 5, score: 0.25, supported: true };
 const mixed = {
   id: 'b', kind: 'detection', severity: 10, picture: true, sketch: 'x',
   items: [{ word: 'one', severity: 9 }, { word: 'picture', context: 'picture', severity: 5, score: 0.5 }],
@@ -47,4 +47,14 @@ test('an entry with no score is left as it was', () => {
   const old = { ...alone, score: undefined };
   assert.equal(rejudge(old, 'low'), old);
   assert.equal(rejudge({ kind: 'status' }, 'low').kind, 'status');
+});
+
+test('a faint picture with no words to back it up counts at no level, old records included', () => {
+  for (const level of ['high', 'medium', 'low']) {
+    assert.equal(rejudge({ ...alone, supported: false }, level), null);
+    assert.equal(rejudge({ ...alone, supported: undefined }, level), null);
+  }
+  const mild = { ...mixed, items: [{ word: 'romance', severity: 2 }, { word: 'picture', context: 'picture', severity: 5, score: 0.5 }] };
+  assert.deepEqual(rejudge(mild, 'high').items.map((i) => i.word), ['romance']);
+  assert.equal(rejudge({ ...alone, supported: false, score: 0.95 }, 'low').severity, 9);
 });

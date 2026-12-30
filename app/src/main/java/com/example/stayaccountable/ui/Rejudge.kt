@@ -14,7 +14,10 @@ fun rejudge(event: Event, level: Sensitivity): Event? {
     if (event.kind != "detection") return event
     val picture = event.items.firstOrNull { it.context == "picture" }
     val score = (if (event.items.isEmpty()) event.score.takeIf { event.context == "picture" } else picture?.score) ?: return event
-    val severity = ImageCheck.severity(score.toFloat(), level)
+    // A faint picture counts only when words backed it up. Older records do not say, so their own words decide.
+    val supported = picture?.supported ?: event.supported
+        ?: ImageCheck.supports(event.items.filter { it !== picture }.map { it.word })
+    val severity = ImageCheck.severity(score.toFloat(), level, supported)
     // A quiet one was saved while under the level: it counts for nothing until a level takes it in.
     val quiet = picture?.quiet ?: event.quiet
     if (severity == (picture?.severity ?: event.severity) && !quiet) return event

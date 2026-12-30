@@ -212,7 +212,7 @@ class PersonActivity : PartnerScreen() {
         pictures.text("Picture checking", bold = true, top = 0)
         for (level in Sensitivity.entries) {
             val (name, about) = when (level) {
-                Sensitivity.HIGH -> "Most sensitive" to "Flags most swimwear being worn and much underwear. Wrong more often."
+                Sensitivity.HIGH -> "Most sensitive" to "Flags most swimwear being worn and much underwear when the screen also has a word from the list. Wrong more often."
                 Sensitivity.MEDIUM -> "Middle" to "Fewer false alarms. Misses some swimwear and revealing pictures."
                 Sensitivity.LOW -> "Least sensitive" to "Only what the phone is very sure of. Misses the most."
             }

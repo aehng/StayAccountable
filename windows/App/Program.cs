@@ -184,7 +184,7 @@ internal class SignInForm : Form
                 Text = "While you are signed in, StayAccountable reads the text of the window in front and checks a picture " +
                        "of it for explicit images, all on this computer. When a listed word or such an image appears it " +
                        "records the word, a few words around it, the program and the time, and your partner can see that record. " +
-                       "Pictures are never saved or sent, and other screen text is not stored or sent. Password managers and banks are left alone.",
+                       "Pictures are never saved or sent. A flagged picture keeps one short line of its screen's text; other screen text is not stored or sent. Password managers and banks are left alone.",
             },
             google, email, password, signIn, create, error,
         });

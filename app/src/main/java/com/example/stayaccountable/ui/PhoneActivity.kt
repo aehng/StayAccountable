@@ -181,7 +181,7 @@ class PhoneActivity : PartnerScreen() {
         row("Apps used", "Name, time and how long. Always, including banking.")
         row("Pictures", "Every half minute a picture of the screen is checked on this phone for explicit images and thrown away at once. If one looks explicit, the app and time are recorded.")
         row("Samsung Internet", "It hides its pages from apps, so a picture of the screen is read on this phone and thrown away at once.")
-        row("Never", "Saved or sent pictures, photos, password boxes, the screen of banking or password apps, the rest of your screen text.")
+        row("Never", "Saved or sent pictures, photos, password boxes, the screen of banking or password apps, the rest of your screen text (only one short line goes with a flagged picture).")
         muted("This phone shows nothing when a word is recorded, and you do not get a list of your own flags.", top = 16)
         if (partners.isNotEmpty()) button("Suggest a word change to $partnerName", Kind.OUTLINED) { open(SUGGEST) }
     }

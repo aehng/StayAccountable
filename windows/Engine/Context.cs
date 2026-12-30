@@ -52,6 +52,14 @@ public static class Excerpt
     private const int Side = 8, Limit = 160, LongestPhrase = 4;
     private static readonly Regex Space = new(@"\s+", RegexOptions.Compiled);
 
+    /// <summary>
+    /// The words that can be read somewhere on the screen, out of those found in all of it. One that is only
+    /// in a web address path or a random code was not on the page. A phrase may be split over pieces.
+    /// </summary>
+    public static HashSet<Word> Readable(Matcher matcher, IEnumerable<Word> found, IReadOnlyList<string> texts) =>
+        found.Where(word => word.Text.Contains(' ') || texts.Any(text =>
+            matcher.Count(text).ContainsKey(word) && Around(matcher, word.Text, text) != null)).ToHashSet();
+
     public static string? Around(Matcher matcher, string word, string text)
     {
         var words = Space.Split(Redact.Clean(text)).Where(w => w.Length > 0).ToArray();

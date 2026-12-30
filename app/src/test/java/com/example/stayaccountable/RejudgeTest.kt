@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RejudgeTest {
-    private val alone = Event("detection", "picture", 5, "Chrome", "", 1, context = "picture", score = 0.25)
+    private val alone = Event("detection", "picture", 5, "Chrome", "", 1, context = "picture", score = 0.25, supported = true)
 
     @Test
     fun aPictureCountsOnlyAtALevelThatTakesItsScore() {
@@ -28,5 +28,14 @@ class RejudgeTest {
         val back = rejudge(event, Sensitivity.HIGH)!!
         assertEquals(10, back.severity)
         assertEquals(true, back.picture)
+    }
+
+    @Test
+    fun aFaintPictureWithNoWordsToBackItUpCountsAtNoLevel() {
+        Sensitivity.entries.forEach {
+            assertNull(rejudge(alone.copy(supported = false), it))
+            assertNull(rejudge(alone.copy(supported = null), it))
+        }
+        assertEquals(9, rejudge(alone.copy(supported = false, score = 0.95), Sensitivity.LOW)?.severity)
     }
 }

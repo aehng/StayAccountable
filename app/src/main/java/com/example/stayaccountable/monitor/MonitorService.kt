@@ -35,6 +35,7 @@ import com.stayaccountable.engine.Excerpt
 import com.stayaccountable.engine.Finance
 import com.stayaccountable.engine.ImageCheck
 import com.stayaccountable.engine.Matcher
+import com.stayaccountable.engine.PictureContext
 import com.stayaccountable.engine.PictureRead
 import com.stayaccountable.engine.RepeatFilter
 import com.stayaccountable.engine.ScreenEntry
@@ -68,6 +69,8 @@ class MonitorService : AccessibilityService() {
     private val judge by lazy { Judge(applicationContext) }
     private val sessions = AppSessions()
     private var picture: Picture? = null
+    /** The app and text of the screen last read, to go with a picture of it. Kept in memory only. */
+    private var lastRead: Pair<String, List<String>>? = null
     private val imageJudge by lazy { ImageJudge(applicationContext) }
     private val pictureRepeats = RepeatFilter(windowMs = 5 * 60_000)
 
@@ -232,7 +235,11 @@ class MonitorService : AccessibilityService() {
             val score = imageJudge.score(picture) ?: return@look
             // Anything the most sensitive level would flag is saved, so that changing level can re-judge it.
             val severity = ImageCheck.severity(score, Sensitivity.HIGH) ?: return@look
-            val quiet = ImageCheck.severity(score, pictureSensitivity) == null
+            // A faint match counts only when the screen's own words back it up.
+            val texts = lastRead?.takeIf { it.first == app }?.second.orEmpty()
+            val words = Excerpt.readable(matcher, matcher.count(texts.joinToString("") { it + "\n" }).keys, texts)
+            val supported = ImageCheck.supports(words.map { it.word })
+            val quiet = ImageCheck.severity(score, pictureSensitivity, supported) == null
             val site = siteOf(app, rootInActiveWindow)
             val current = open?.takeIf { it.app == app && it.site == site }
             // Alone, a picture starts an entry only now and then. Kept apart by severity, so a faint match
@@ -253,7 +260,7 @@ class MonitorService : AccessibilityService() {
                 val here = sketch(boxes)
                 if (!pictured(app, seen) && here != null && here != first) into.entry.screen(System.currentTimeMillis(), here, listOf("picture"))
             }
-            into.entry.picture(severity, score.toDouble(), quiet)
+            into.entry.picture(severity, score.toDouble(), quiet, supported, PictureContext.line(texts) { judge.judge(it)?.score })
             keep(into)
         }
     }
@@ -291,6 +298,7 @@ class MonitorService : AccessibilityService() {
         worker.removeCallbacks(close)
         val done = open ?: return
         open = null
+        if (!done.entry.worthRecording) return PendingEntry.clear(this)
         val fields = done.fields()
         val word = fields.getValue("word") as String
         val detail = fields - "word" - "severity"
@@ -306,8 +314,11 @@ class MonitorService : AccessibilityService() {
     }
 
     private fun report(app: String, label: String, seen: List<Seen>, nodes: Int, millis: Long, boxes: List<Box>) {
+        lastRead = app to seen.map { it.text }
         val screen = seen.joinToString("") { it.text + "\n" }
-        val found = matcher.count(screen)
+        val counted = matcher.count(screen)
+        // A word only in a web address path or a random code is not on the page.
+        val found = counted.filterKeys { it in Excerpt.readable(matcher, counted.keys, seen.map { node -> node.text }) }
         val site = siteOf(app, rootInActiveWindow)
         var current = open?.takeIf { it.app == app && it.site == site }
         // Every word is noted, so that the same ones do not start another entry for a minute.
@@ -349,7 +360,7 @@ class MonitorService : AccessibilityService() {
                 }
             }
             if (other) current.entry.screen(System.currentTimeMillis(), here!!, added)
-            if (current.entry.severity > 0) keep(current)
+            if (current.entry.worthRecording) keep(current)
         }
         Tuning.record(this, label, screen, found.keys.map { it.word } + judged, nodes, millis)
     }
@@ -545,7 +556,7 @@ class MonitorService : AccessibilityService() {
         private const val USES_JUDGED = 3
         private const val MAX_NODES = 3000
         private const val PICTURE_EVERY_MS = 4000L
-        private const val LOOK_EVERY_MS = 30_000L
+        private const val LOOK_EVERY_MS = 10_000L
         private const val WEB_APPS_FRESH_MS = 60_000L
         private const val ENTRY_OPEN_MS = 30_000L
         private const val FIRST_LOOK_MS = 1500L

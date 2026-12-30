@@ -597,7 +597,7 @@ function aboutEntry(data, event, open) {
         open && event.where && muted(`On screen: ${event.where}`)),
     event.screens?.length && muted(`The score below covers all ${event.screens.length + 1} screens recorded together, so it can be higher than this one.`),
     ...formulaCards(event, open),
-    muted('A word on screen does not show intent. At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent.'),
+    muted('A word on screen does not show intent. At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent. A flagged picture keeps one short line of text from its screen.'),
   ];
 }
 
@@ -744,7 +744,7 @@ const devicesScreen = (data) => [
 ];
 
 const PICTURE_LEVELS = [
-  ['high', 'Most sensitive', 'Flags most swimwear being worn and much underwear. Wrong more often.'],
+  ['high', 'Most sensitive', 'Flags most swimwear being worn and much underwear when the screen also has a word from the list. Wrong more often.'],
   ['medium', 'Middle', 'Fewer false alarms. Misses some swimwear and revealing pictures.'],
   ['low', 'Least sensitive', 'Only what the phone is very sure of. Misses the most.'],
 ];
@@ -759,7 +759,7 @@ function pictureCard(data) {
           { level: key, by: auth.currentUser.uid, updatedAt: serverTimestamp() })),
       }),
       h('span', {}, h('b', {}, label), h('span', { class: 'muted' }, about)))),
-    muted('Also re-judges picture flags already recorded. It cannot add ones that were never saved, and alerts already sent stay sent.'),
+    muted('A picture on a screen with no word from the list counts only when the phone is very sure. Also re-judges picture flags already recorded. It cannot add ones that were never saved, and alerts already sent stay sent.'),
   );
 }
 
