@@ -43,3 +43,16 @@ public class RecordRulesTests
         Assert.True(ImageCheck.Supports(["romance", "bikini"]));
     }
 }
+
+public class PictureContextTests
+{
+    [Fact]
+    public void KeepsTheHighestRankedLineAndCleansIt()
+    {
+        Assert.Equal("our summer range is here", PictureContext.Line(["Home", "our summer range is here", "your basket is empty now"],
+            line => line.StartsWith("our") ? -3f : -9f));
+        Assert.Equal("write to [email] today", PictureContext.Line(["write to jo@mail.com today"], _ => 0f));
+        Assert.Null(PictureContext.Line(["Home", "My cart"], _ => 0f));
+        Assert.Equal("this line has the most words", PictureContext.Line(["a short line", "this line has the most words"], _ => null));
+    }
+}
