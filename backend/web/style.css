@@ -90,7 +90,7 @@ input { min-height: 48px; width: 100%; padding: 0 12px; border: 1px solid var(--
 .revealed .sketch { width: auto; height: 230px; flex: none; }
 .revealed .sketch.wide { width: 100%; height: auto; }
 .what b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.scrub { position: relative; height: 36px; margin: 0 8px; }
+.scrub { touch-action: none; cursor: pointer; position: relative; height: 36px; margin: 0 8px; }
 .scrub i { position: absolute; }
 .scrub .band { top: 0; bottom: 0; border-radius: 6px; background: var(--low); }
 .scrub .band.on { background: var(--selected); }

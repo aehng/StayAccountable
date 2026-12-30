@@ -598,6 +598,12 @@ function flagScreen(data, id) {
   });
   const labels = h('div', { class: 'labels' });
   const count = h('b', { 'aria-live': 'polite' });
+  // The marks can be tapped or dragged; the slider below does the same for keyboards and screen readers.
+  const scrub = (event) => {
+    const box = slider.getBoundingClientRect();
+    const share = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+    show(Math.round(share * (shots.length - 1)));
+  };
   const slider = input({ type: 'range', min: '0', max: String(shots.length - 1), step: '1', 'aria-label': 'Move through the flagged screens', oninput: (event) => show(Number(event.target.value)) });
 
   function show(next) {
@@ -615,6 +621,7 @@ function flagScreen(data, id) {
     bands.forEach((band, i) => band.classList.toggle('on', groups[i] === group));
     // Session times along the bar, the current one first, leaving out any that would overlap it.
     const taken = [];
+    const focused = [...labels.children].find((b) => b === document.activeElement)?.textContent;
     labels.replaceChildren(...[group, ...groups.filter((g) => g !== group)].map((g) => {
       const x = (place(shots.indexOf(g[0])) + place(shots.indexOf(g.at(-1)))) / 2;
       if (taken.some((other) => Math.abs(other - x) < 22)) return null;
@@ -626,6 +633,7 @@ function flagScreen(data, id) {
       show(at);
       preview.querySelector('button')?.focus();
     }));
+    [...labels.children].find((b) => b.textContent === focused)?.focus();
     found.replaceChildren(...(open ? [wordsCard(shot)] : []));
     about.replaceChildren(...aboutEntry(data, shot.event, open).filter(Boolean));
     const flagged = [...new Set(group.map((s) => s.event))];
@@ -645,7 +653,7 @@ function flagScreen(data, id) {
     muted(`${shots.length} flagged screen${shots.length === 1 ? '' : 's'} in ${groups.length} session${groups.length === 1 ? '' : 's'}.`),
     preview,
     shots.length > 1 && card(
-      h('div', { class: 'scrub' }, bands, marks),
+      h('div', { class: 'scrub', onpointerdown: scrub, onpointermove: (event) => { if (event.buttons) scrub(event); } }, bands, marks),
       slider,
       labels,
       h('div', { class: 'steps' },

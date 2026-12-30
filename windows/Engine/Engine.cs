@@ -184,15 +184,15 @@ public record Item(
     string Word, int Severity, int Count, string? Spot = null, string? Snippet = null, string? Where = null,
     string? Context = null, double? Score = null, int? Listed = null, bool Health = false);
 
+/// <summary>A later screen of an entry: its sketch, and the words first seen on it.</summary>
+public record Shot(long At, string Sketch, List<string> Words);
+
 /// <summary>
 /// Everything found on one screen, recorded as one entry. It scores the strongest item, plus half the
 /// second and a quarter of the third, up to 10. A repeat adds nothing, and neither does an item judged
 /// harmless unless it is the strongest thing there. A screen of health or anatomy writing is held at Medium:
 /// the words it uses plainly count 7 at most, and so does the screen, unless something else there counts 5 or more.
 /// </summary>
-/// <summary>A later screen of an entry: its sketch, and the words first seen on it.</summary>
-public record Shot(long At, string Sketch, List<string> Words);
-
 public class ScreenEntry
 {
     public const string PictureWord = "picture";
