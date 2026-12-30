@@ -534,7 +534,8 @@ function screenCard(data, shot, open, toggle) {
   const tag = severityTag(shot.severity);
   return card(
     h('div', { class: 'what' }, h('span', { class: `tag ${tag[0]}` }, tag[1]),
-      h('b', {}, `${shot.app} · ${clock(shot.at)}${onDevice(data, shot.event.deviceId)}`)),
+      // The time first, so a long app name is what gets cut short.
+      h('b', {}, `${clock(shot.at)} · ${shot.app}${onDevice(data, shot.event.deviceId)}`)),
     !open ? h('button', { type: 'button', class: 'veil', onclick: toggle }, 'Tap to show')
       : h('button', { type: 'button', class: 'revealed', 'aria-label': 'Hide this session', onclick: toggle },
         sketchView(shot) ?? h('span', { class: 'muted' }, shot.picture ? 'No picture was saved or sent, and there is no sketch.' : 'No sketch of this screen.'),
@@ -563,6 +564,7 @@ function aboutEntry(data, event, open) {
         muted(moved ? `Counted as ${tag[1]}, not ${severityTag(event.listed)[1]}. It still shows here.`
           : 'The phone’s own guess. It never hides a match, but it can count it higher or lower.'),
         open && event.where && muted(`On screen: ${event.where}`)),
+    event.screens?.length && muted(`The score below covers all ${event.screens.length + 1} screens recorded together, so it can be higher than this one.`),
     ...formulaCards(event, open),
     muted('A word on screen does not show intent. At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent.'),
   ];
@@ -650,7 +652,8 @@ function flagScreen(data, id) {
   const day = dayName(tapped.at);
   return [
     h('h1', {}, `Flagged ${day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : day}`),
-    muted(`${shots.length} flagged screen${shots.length === 1 ? '' : 's'} in ${groups.length} session${groups.length === 1 ? '' : 's'}.`),
+    muted(`${shots.length} flagged screen${shots.length === 1 ? '' : 's'} in ${groups.length} session${groups.length === 1 ? '' : 's'}.`
+      + (shots.length > 1 ? ' Screens less than 10 minutes apart are one session.' : '')),
     preview,
     shots.length > 1 && card(
       h('div', { class: 'scrub', onpointerdown: scrub, onpointermove: (event) => { if (event.buttons) scrub(event); } }, bands, marks),

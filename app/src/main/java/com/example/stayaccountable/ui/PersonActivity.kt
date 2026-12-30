@@ -1,6 +1,7 @@
 package com.example.stayaccountable.ui
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.graphics.Typeface
 import android.os.Bundle
@@ -333,7 +334,8 @@ class PersonActivity : PartnerScreen() {
             ?: screens.indexOf(worst(screens.filter { it.event.id == tapped.id }))
         val day = dayName(tapped.at).let { if (it == "Today" || it == "Yesterday") it.lowercase() else it }
         title("Flagged $day")
-        muted("${plural(screens.size, "flagged screen")} in ${plural(sessions.size, "session")}.")
+        muted("${plural(screens.size, "flagged screen")} in ${plural(sessions.size, "session")}." +
+            if (screens.size > 1) " Screens less than 10 minutes apart are one session." else "")
 
         val preview = group()
         var scrub: ScrubView? = null
@@ -375,6 +377,8 @@ class PersonActivity : PartnerScreen() {
             slider = add(SeekBar(context).apply {
                 max = screens.size - 1
                 minimumHeight = dp(44)
+                thumbTintList = ColorStateList.valueOf(context.color(R.color.primary))
+                progressTintList = thumbTintList
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(view: SeekBar, progress: Int, fromUser: Boolean) { if (fromUser && progress != at) show(progress) }
                     override fun onStartTrackingTouch(view: SeekBar) = Unit
@@ -417,7 +421,8 @@ class PersonActivity : PartnerScreen() {
             background = context.box(tag.fill, 8)
         })
         head.addView(TextView(context).apply {
-            text = "${shot.event.app} · ${clock(shot.at)}${data.deviceName(shot.event.device)?.let { " on $it" }.orEmpty()}"
+            // The time first, so a long app name is what gets cut short.
+            text = "${clock(shot.at)} · ${shot.event.app}${data.deviceName(shot.event.device)?.let { " on $it" }.orEmpty()}"
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
@@ -501,6 +506,7 @@ class PersonActivity : PartnerScreen() {
             )
             if (open && event.where.isNotEmpty()) guess.muted("On screen: ${event.where}")
         }
+        if (event.screens.isNotEmpty()) muted("The score below covers all ${event.screens.size + 1} screens recorded together, so it can be higher than this one.", top = 12)
         formulaCards(event, open)
         muted("A word on screen does not show intent. At most 8 words each side. Numbers, email addresses and password-like text show as [number], [email] or [hidden]. Pictures of the screen are only checked on the device, never stored or sent.", top = 16, size = 13f)
     }

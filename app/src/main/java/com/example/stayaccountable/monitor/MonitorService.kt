@@ -249,7 +249,7 @@ class MonitorService : AccessibilityService() {
                 val boxes = ArrayList<Box>()
                 rootInActiveWindow?.let { collect(it, emptyList(), seen, intArrayOf(MAX_NODES), boxes) }
                 val here = sketch(boxes)
-                if (!pictured(app, seen) && here != first) into.entry.screen(System.currentTimeMillis(), here, listOf("picture"))
+                if (!pictured(app, seen) && here != null && here != first) into.entry.screen(System.currentTimeMillis(), here, listOf("picture"))
             }
             into.entry.picture(severity, score.toDouble())
             keep(into)
