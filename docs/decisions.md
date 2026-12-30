@@ -15,6 +15,7 @@ The owner asked for complete accountability: uninstalling is allowed, but the pa
 | No pause, and no switch for the beta text log | The owner asked that text logging only ever stops automatically, on skipped apps and sites. |
 | Banking websites are skipped by reading the browser's address bar | Chrome, Samsung Internet, Firefox, Edge and Brave. Other browsers are read in full. The last seen site counts while the bar is scrolled away. |
 | While a skip request waits, matches are held where the partner cannot see them | They stay hidden however long it waits, appear if the partner declines or the person withdraws, and are deleted on approval. |
+| A flag in a browser names the website (its host, never the full address) | The partner can tell one page from another. Asked for by the owner. |
 | An app or site that sounds like a bank gets one suggestion to ask for a skip | Nothing is skipped on a guess. |
 | Google sign-in, and a Google account is the one that lasts | An email account can merge into it and keep its password; nothing unlinks Google. Firebase hides whether an email exists, so the app offers to keep the password after Google replaces it (it remembers `hasPassword` on the user). |
 | An unanswered request reminds the partner after 4 hours, 1 day and 4 days | Apps and sites only. Then it stops. |

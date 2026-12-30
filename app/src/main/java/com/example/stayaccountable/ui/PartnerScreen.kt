@@ -21,6 +21,9 @@ fun level(severity: Int) = when {
     else -> 3
 }
 
+/** The app, and the website when it was a browser. */
+fun inApp(event: Event) = if (event.site.isEmpty()) event.app else "${event.app} · ${event.site}"
+
 fun flagWhat(event: Event) = when {
     event.context == "picture" -> "picture"
     event.picture -> "words and picture"

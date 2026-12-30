@@ -221,6 +221,8 @@ async function announceEvents(context) {
 async function announceDetection(context, uid, event) {
   const { db, now } = context;
   const detection = event.data;
+  // A picture under the partner's level, saved only so that a change of level can bring it back.
+  if (detection.quiet) return true;
   const severity = detection.severity ?? 10;
   // Older apps and the Windows app send no visit id, so their visits go by app and the time between.
   const key = `${uid}_${detection.visit ?? `${detection.deviceId}~${detection.app}`}`.replaceAll('/', '-');

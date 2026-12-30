@@ -182,7 +182,7 @@ public static class Severity
 /// <summary>One thing found on a screen. <see cref="Listed"/> is the word list's level before context.</summary>
 public record Item(
     string Word, int Severity, int Count, string? Spot = null, string? Snippet = null, string? Where = null,
-    string? Context = null, double? Score = null, int? Listed = null, bool Health = false);
+    string? Context = null, double? Score = null, int? Listed = null, bool Health = false, bool Quiet = false);
 
 /// <summary>A later screen of an entry: its sketch, and the words first seen on it.</summary>
 public record Shot(long At, string Sketch, List<string> Words);
@@ -236,13 +236,17 @@ public class ScreenEntry
         if (found.TryGetValue(word, out var item)) found[word] = item with { Count = Math.Max(item.Count, count) };
     }
 
-    /** Several checks of the same screen are one item, at the surest of them. */
-    public void Picture(int severity, double score)
+    /// <summary>
+    /// Several checks of the same screen are one item, at the surest of them. A <paramref name="quiet"/> one scored
+    /// under the partner's level: kept with its score so a more sensitive level can bring it back, but it adds
+    /// nothing to the score meanwhile.
+    /// </summary>
+    public void Picture(int severity, double score, bool quiet = false)
     {
         var before = found.GetValueOrDefault(PictureWord);
         var checks = (before?.Count ?? 0) + 1;
-        found[PictureWord] = before == null || severity > before.Severity
-            ? new Item(PictureWord, severity, checks, Context: PictureWord, Score: score)
+        found[PictureWord] = before == null || score > before.Score
+            ? new Item(PictureWord, severity, checks, Context: PictureWord, Score: score, Quiet: quiet)
             : before with { Count = checks };
     }
 
@@ -274,7 +278,9 @@ public class ScreenEntry
     {
         get
         {
-            var ranked = Items;
+            // An entry that is nothing but a quiet picture keeps its own score, for when it is brought back.
+            var ranked = Items.Where(i => !i.Quiet).ToList();
+            if (ranked.Count == 0) ranked = Items;
             if (ranked.Count == 0) return 0;
             var more = ranked.Skip(1).Where(i => i.Context != "harmless").ToList();
             var quarters = ranked[0].Severity * 4 + (more.Count > 0 ? more[0].Severity * 2 : 0) + (more.Count > 1 ? more[1].Severity : 0);
