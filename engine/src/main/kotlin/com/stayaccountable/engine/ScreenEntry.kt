@@ -77,6 +77,9 @@ class ScreenEntry {
             return minOf(quarters / 4, if (held) Severity.HEALTH_CAP else 10)
         }
 
+    /** Mild words alone, and medium ones the model judged harmless, are not worth a record. */
+    val worthRecording: Boolean get() = severity >= MIN_RECORDED
+
     /** `health` is recorded only when it held the score down, so a reader can say so. */
     private fun Item.recorded() = if (held) detail else detail - "health"
 
@@ -115,5 +118,6 @@ class ScreenEntry {
          */
         const val MAX_SCREENS = Int.MAX_VALUE
         private const val PICTURE = "picture"
+        private const val MIN_RECORDED = 4
     }
 }

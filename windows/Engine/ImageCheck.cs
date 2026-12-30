@@ -12,6 +12,10 @@ public enum Sensitivity { High, Medium, Low }
 public static class ImageCheck
 {
     private const float Sure = 0.9f;
+    private static readonly HashSet<string> Affection = new() { "kiss", "flirt", "romance" };
+
+    /// <summary>Whether the listed words on a screen back up a faint picture. Everyday affection words do not.</summary>
+    public static bool Supports(IEnumerable<string> words) => words.Any(word => !Affection.Contains(word));
 
     public static Sensitivity Level(string? key) =>
         key switch { "medium" => Sensitivity.Medium, "low" => Sensitivity.Low, _ => Sensitivity.High };
@@ -29,10 +33,11 @@ public static class ImageCheck
         }).ToList();
     }
 
-    /// <summary>The severity to record for a score, or null for no flag. A faint score counts as medium.</summary>
-    public static int? Severity(float score, Sensitivity level)
+    /// <summary>The severity to record for a score, or null for no flag. A faint score counts as medium,
+    /// and only when the screen's words support it.</summary>
+    public static int? Severity(float score, Sensitivity level, bool supported = true)
     {
         var from = level switch { Sensitivity.Medium => 0.3f, Sensitivity.Low => 0.9f, _ => 0.2f };
-        return score < from ? null : score >= Sure ? 9 : 5;
+        return score < from || (score < Sure && !supported) ? null : score >= Sure ? 9 : 5;
     }
 }

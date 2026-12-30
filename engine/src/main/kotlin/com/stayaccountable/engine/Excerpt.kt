@@ -6,6 +6,16 @@ object Excerpt {
     private const val LIMIT = 160
     private const val LONGEST_PHRASE = 4
 
+    /**
+     * The words that can be read somewhere on the screen, out of those [found] in all of it. One that is
+     * only in a web address path or a random code, which no excerpt shows, was not on the page. A phrase
+     * may be split over several pieces of the screen, so it is kept.
+     */
+    fun readable(matcher: Matcher, found: Collection<Word>, texts: List<String>): List<Word> =
+        found.filter { word ->
+            ' ' in word.word || texts.any { matcher.count(it).containsKey(word) && around(matcher, word.word, it) != null }
+        }
+
     fun around(matcher: Matcher, word: String, text: String): String? {
         val words = Redact.clean(text).split(SPACE).filter { it.isNotEmpty() }
         for (size in 1..LONGEST_PHRASE) {

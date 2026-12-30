@@ -50,4 +50,23 @@ class ExcerptTest {
         val excerpt = around("$long sex $long")!!
         assert(excerpt.length <= 160 && " sex " in excerpt) { excerpt }
     }
+
+    @Test fun `a word that is only in a web address path or a random code is not readable`() {
+        val address = "shop.example/item?id=Xq_bj_kLm2abc9&ref=abcdefgh12345"
+        val short = Matcher(listOf(Word("bj", 8), Word("porn", 10)))
+        assertEquals(setOf("bj"), short.count(address).keys.map { it.word }.toSet())
+        assertEquals(emptySet<String>(), Excerpt.readable(short, short.count(address).keys, listOf(address)).map { it.word }.toSet())
+    }
+
+    @Test fun `a word on the page or in an address's site name stays readable`() {
+        val short = Matcher(listOf(Word("porn", 10)))
+        val found = short.count("go to https://porn.example/x").keys
+        assertEquals(found.toList(), Excerpt.readable(short, found, listOf("go to https://porn.example/x")))
+    }
+
+    @Test fun `a phrase split over two pieces of the screen is kept`() {
+        val split = Matcher(listOf(Word("sex toy", 8)))
+        val found = split.count("sex\ntoy").keys
+        assertEquals(found.toList(), Excerpt.readable(split, found, listOf("sex", "toy")))
+    }
 }

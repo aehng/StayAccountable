@@ -122,4 +122,22 @@ class ScreenEntryTest {
     fun `an entry of one screen lists no others`() {
         assertEquals(null, ScreenEntry().apply { word("lingerie", 6) }.fields()["screens"])
     }
+
+    private fun entry(vararg items: Pair<String, Int>) = ScreenEntry().apply {
+        items.forEach { (word, severity) -> add(word, severity, severity, 1, mapOf("context" to "unclear")) }
+    }
+
+    @Test fun `mild words alone are not worth recording`() {
+        assert(!entry("romance" to 2).worthRecording)
+        assert(!entry("romance" to 2, "kiss" to 2, "flirt" to 2).worthRecording)
+        // A medium word the model judged harmless drops to 3.
+        assert(!entry("lingerie" to 3).worthRecording)
+    }
+
+    @Test fun `anything scoring four or more is recorded`() {
+        assert(entry("nude" to 5).worthRecording)
+        assert(entry("lingerie" to 3, "nude" to 3).worthRecording)
+        assert(entry("romance" to 8).worthRecording)
+        assert(!ScreenEntry().worthRecording)
+    }
 }

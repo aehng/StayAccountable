@@ -250,6 +250,11 @@ public class ScreenEntry
 
     private bool Held => found.Values.Any(Plain) && !found.Values.Any(i => !Plain(i) && i.Severity >= 5);
 
+    private const int MinRecorded = 4;
+
+    /** Mild words alone, and medium ones the model judged harmless, are not worth a record. */
+    public bool WorthRecording => found.Count > 0 && Severity >= MinRecorded;
+
     /** Strongest first, as they count. Health is kept only when it held the score down. */
     public List<Item> Items
     {

@@ -287,6 +287,7 @@ class MonitorService : AccessibilityService() {
         worker.removeCallbacks(close)
         val done = open ?: return
         open = null
+        if (!done.entry.worthRecording) return PendingEntry.clear(this)
         val fields = done.entry.fields() + ("visit" to done.visit)
         val word = fields.getValue("word") as String
         val detail = fields - "word" - "severity"
@@ -303,7 +304,9 @@ class MonitorService : AccessibilityService() {
 
     private fun report(app: String, label: String, seen: List<Seen>, nodes: Int, millis: Long, boxes: List<Box>) {
         val screen = seen.joinToString("") { it.text + "\n" }
-        val found = matcher.count(screen)
+        val counted = matcher.count(screen)
+        // A word only in a web address path or a random code is not on the page.
+        val found = counted.filterKeys { it in Excerpt.readable(matcher, counted.keys, seen.map { node -> node.text }) }
         val site = siteOf(app, rootInActiveWindow)
         var current = open?.takeIf { it.app == app && it.site == site }
         // Every word is noted, so that the same ones do not start another entry for a minute.
@@ -345,7 +348,7 @@ class MonitorService : AccessibilityService() {
                 }
             }
             if (other) current.entry.screen(System.currentTimeMillis(), here!!, added)
-            if (current.entry.severity > 0) keep(current)
+            if (current.entry.worthRecording) keep(current)
         }
         Tuning.record(this, label, screen, found.keys.map { it.word } + judged, nodes, millis)
     }

@@ -1,0 +1,45 @@
+using StayAccountable.Engine;
+using Xunit;
+
+/// <summary>The same cases as the phone's tests for what is worth recording.</summary>
+public class RecordRulesTests
+{
+    private static ScreenEntry With(params (string Word, int Severity)[] words)
+    {
+        var entry = new ScreenEntry();
+        foreach (var (word, severity) in words) entry.Add(word, severity, 1, context: "unclear");
+        return entry;
+    }
+
+    [Fact]
+    public void MildWordsAloneAreNotWorthRecording()
+    {
+        Assert.False(With(("romance", 2)).WorthRecording);
+        Assert.False(With(("romance", 2), ("kiss", 2), ("flirt", 2)).WorthRecording);
+        Assert.False(With(("lingerie", 3)).WorthRecording);
+        Assert.False(new ScreenEntry().WorthRecording);
+        Assert.True(With(("nude", 5)).WorthRecording);
+        Assert.True(With(("lingerie", 3), ("nude", 3)).WorthRecording);
+    }
+
+    [Fact]
+    public void AWordOnlyInAnAddressPathOrCodeIsNotReadable()
+    {
+        var matcher = new Matcher([new Word("bj", 8), new Word("porn", 10), new Word("sex toy", 8)]);
+        const string address = "shop.example/item?id=Xq_bj_kLm2abc9&ref=abcdefgh12345";
+        Assert.Empty(Excerpt.Readable(matcher, matcher.Count(address).Keys, [address]));
+        const string site = "go to https://porn.example/x";
+        Assert.Single(Excerpt.Readable(matcher, matcher.Count(site).Keys, [site]));
+        Assert.Single(Excerpt.Readable(matcher, matcher.Count("sex\ntoy").Keys, ["sex", "toy"]));
+    }
+
+    [Fact]
+    public void AFaintPictureNeedsTheScreensWords()
+    {
+        Assert.Null(ImageCheck.Severity(0.49f, Sensitivity.High, supported: false));
+        Assert.Equal(5, ImageCheck.Severity(0.49f, Sensitivity.High, supported: true));
+        Assert.Equal(9, ImageCheck.Severity(0.9f, Sensitivity.Low, supported: false));
+        Assert.False(ImageCheck.Supports(["romance", "kiss"]));
+        Assert.True(ImageCheck.Supports(["romance", "bikini"]));
+    }
+}

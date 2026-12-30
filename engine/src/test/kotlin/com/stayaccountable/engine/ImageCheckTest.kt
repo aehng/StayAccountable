@@ -39,4 +39,21 @@ class ImageCheckTest {
         assertEquals(Sensitivity.MEDIUM, Sensitivity.of("medium"))
         assertEquals(Sensitivity.LOW, Sensitivity.of("low"))
     }
+
+    @Test fun aFaintPictureCountsOnlyWhenTheScreensWordsSupportIt() {
+        assertNull(ImageCheck.severity(0.49f, Sensitivity.HIGH, supported = false))
+        assertEquals(5, ImageCheck.severity(0.49f, Sensitivity.HIGH, supported = true))
+        assertNull(ImageCheck.severity(0.49f, Sensitivity.LOW, supported = true))
+    }
+
+    @Test fun aSurePictureNeedsNoWords() {
+        assertEquals(9, ImageCheck.severity(0.9f, Sensitivity.HIGH, supported = false))
+        assertEquals(9, ImageCheck.severity(0.95f, Sensitivity.LOW, supported = false))
+    }
+
+    @Test fun affectionWordsDoNotSupportAPictureButSwimwearDoes() {
+        assert(!ImageCheck.supports(listOf("romance", "kiss", "flirt")))
+        assert(!ImageCheck.supports(emptyList()))
+        assert(ImageCheck.supports(listOf("romance", "bikini")))
+    }
 }

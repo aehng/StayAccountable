@@ -133,7 +133,10 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         if (app == "LockApp" || Skips.Program(app)) return;
         var shown = ScreenReader.Look(window);
         if (shown.Private) return;
-        var found = matcher.Count(shown.Text);
+        var counted = matcher.Count(shown.Text);
+        // A word only in a web address path or a random code is not on the page.
+        var readable = Excerpt.Readable(matcher, counted.Keys, shown.Pieces.Select(piece => piece.Text).ToList());
+        var found = counted.Where(f => readable.Contains(f.Key)).ToDictionary(f => f.Key, f => f.Value);
         // Every word is noted, so that the same ones do not start another entry for a minute.
         var fresh = found.Keys.Count(w => repeats.Allow(w.Text, app, shown.Site)) > 0;
         if (open is { } previous && (previous.App != app || previous.Site != shown.Site)) Record();
@@ -243,6 +246,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     {
         if (open is not { } done) return;
         open = null;
+        if (!done.Entry.WorthRecording) return;
         outbox.Add(Event.Detection(store.DeviceId, done.App, done.Entry, done.At, done.Visit));
     }
 
