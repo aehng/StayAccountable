@@ -270,6 +270,9 @@ class PersonActivity : PartnerScreen() {
         }
     }
 
+    // The app, and the website when it was a browser.
+    private fun inApp(event: Event) = if (event.site.isEmpty()) event.app else "${event.app} · ${event.site}"
+
     private fun LinearLayout.flagRow(event: Event) {
         val tag = Tag.of(event.severity)
         val context = listOfNotNull(
@@ -284,7 +287,7 @@ class PersonActivity : PartnerScreen() {
             "marked fine".takeIf { event.fine },
         ).joinToString(", ")
         val what = flagWhat(event)
-        rows[event.id] = row("${tag.label} $what in ${event.app}", context, tag) { flagId = event.id; open(FLAG_PAGE) }
+        rows[event.id] = row("${tag.label} $what in ${inApp(event)}", context, tag) { flagId = event.id; open(FLAG_PAGE) }
     }
 
     private fun LinearLayout.gapRow(gap: Break) {
@@ -358,12 +361,12 @@ class PersonActivity : PartnerScreen() {
             looked.open(shot.event.id)
             scrub?.select(at)
             slider?.progress = at
-            slider?.contentDescription = "Flagged screen ${at + 1} of ${screens.size}: ${Tag.of(shot.severity).label}, ${shot.event.app}, ${clock(shot.at)}"
+            slider?.contentDescription = "Flagged screen ${at + 1} of ${screens.size}: ${Tag.of(shot.severity).label}, ${inApp(shot.event)}, ${clock(shot.at)}"
             count?.text = "${at + 1} of ${screens.size}"
             earlier?.run { isEnabled = at > 0; alpha = if (isEnabled) 1f else 0.4f }
             later?.run { isEnabled = at < screens.size - 1; alpha = if (isEnabled) 1f else 0.4f }
             preview.removeAllViews()
-            preview.screenCard(shot, open) { if (open) opened.remove(key) else opened.add(key); show(at) }
+            preview.screenCard(shot, open, screens.any { it.event.site.isNotEmpty() }) { if (open) opened.remove(key) else opened.add(key); show(at) }
             found.removeAllViews()
             if (open) found.wordsCard(shot)
             fine.removeAllViews()
@@ -406,7 +409,7 @@ class PersonActivity : PartnerScreen() {
     private fun plural(count: Int, noun: String) = "$count $noun${if (count == 1) "" else "s"}"
 
     /** One screen of the bar. Its words and sketch stay hidden until the middle is tapped. */
-    private fun LinearLayout.screenCard(shot: Screenful, open: Boolean, toggle: () -> Unit) {
+    private fun LinearLayout.screenCard(shot: Screenful, open: Boolean, sited: Boolean, toggle: () -> Unit) {
         val card = card()
         val head = card.add(LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }, 0)
         val tag = Tag.of(shot.severity)
@@ -420,7 +423,12 @@ class PersonActivity : PartnerScreen() {
             setTextColor(context.color(tag.text))
             background = context.box(tag.fill, 8)
         })
-        head.addView(TextView(context).apply {
+        val where = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, 0, 0)
+        }
+        head.addView(where)
+        where.addView(TextView(context).apply {
             // The time first, so a long app name is what gets cut short.
             text = "${clock(shot.at)} · ${shot.event.app}${data.deviceName(shot.event.device)?.let { " on $it" }.orEmpty()}"
             textSize = 15f
@@ -428,7 +436,14 @@ class PersonActivity : PartnerScreen() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(context.color(R.color.text))
-            setPadding(dp(10), 0, 0, 0)
+        })
+        // Kept on every screen of a day that has any site, so the bar below does not move.
+        if (sited) where.addView(TextView(context).apply {
+            text = shot.event.site.ifEmpty { " " }
+            textSize = 14f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.MIDDLE
+            setTextColor(context.color(R.color.text))
         })
         // One height whatever is on the screen, so the bar below never moves under a finger dragging it.
         val middle = LinearLayout(context).apply {

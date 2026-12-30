@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.TextUtils
 import android.view.View
 import com.example.stayaccountable.R
 import com.stayaccountable.engine.Box
@@ -95,17 +96,29 @@ class SketchView(context: Context, sketch: String, spots: List<Pair<String, Stri
         canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), round * 4, round * 4, edge)
         for (block in decoded.second) draw(canvas, block, place(block).apply { inset(density / 2, density / 2) })
         fill.color = context.getColor(R.color.sketch_hit)
-        for ((box, text) in spots) {
-            val area = place(box)
-            val line = words.fontSpacing
-            area.bottom = max(area.bottom, area.top + line)
-            // Narrow things, such as a button, are widened enough to read.
-            area.right = min(width.toFloat(), max(area.right, area.left + 90 * density))
-            area.left = max(0f, min(area.left, area.right - 90 * density))
+        // Each note sits where its words were, moved down (or up, at the bottom) just enough not to cover another.
+        val placed = ArrayList<RectF>()
+        fun clash(area: RectF) = placed.firstOrNull { RectF.intersects(it, area) }
+        for ((box, text) in spots.sortedBy { it.first.top }) {
+            val at = place(box)
+            // Wide enough to read, however narrow the thing the words were on.
+            val wide = min(width.toFloat(), max(at.width(), width * 0.84f))
+            val left = max(0f, min(at.left, width - wide))
+            val layout = StaticLayout.Builder.obtain(text, 0, text.length, words, (wide - round).toInt())
+                .setMaxLines(4).setEllipsize(TextUtils.TruncateAt.END).build()
+            val tall = layout.height.toFloat()
+            val area = RectF(left, 0f, left + wide, 0f)
+            fun move(top: Float) = area.apply { this.top = top; bottom = top + tall }
+            move(min(at.top, height - tall))
+            while (true) move((clash(area) ?: break).bottom + 1)
+            if (area.bottom > height) {
+                move(height - tall)
+                while (area.top > 0) move((clash(area) ?: break).top - tall - 1)
+            }
+            if (area.top < 0) move(0f)
+            placed.add(area)
             canvas.drawRoundRect(area, round, round, fill)
-            val layout = StaticLayout.Builder.obtain(text, 0, text.length, words, (area.width() - round).toInt()).build()
             canvas.save()
-            canvas.clipRect(area)
             canvas.translate(area.left + round / 2, area.top)
             layout.draw(canvas)
             canvas.restore()

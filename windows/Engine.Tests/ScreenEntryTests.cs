@@ -125,4 +125,16 @@ public class HealthPageTests
         Assert.Equal(10, pictured.Severity);
         Assert.All(pictured.Items, i => Assert.False(i.Health));
     }
+
+    [Fact]
+    public void APictureUnderThePartnersLevelIsKeptButAddsNothing()
+    {
+        var entry = new ScreenEntry();
+        entry.Add("cat", 9, 1);
+        entry.Picture(5, 0.25, quiet: true);
+        Assert.Equal(9, entry.Severity);
+        entry.Picture(9, 0.95);
+        Assert.Equal(10, entry.Severity);
+        Assert.DoesNotContain(entry.Items, i => i.Quiet);
+    }
 }

@@ -42,7 +42,7 @@ class PersonData(val person: Person, private val changed: () -> Unit) {
     val name get() = personName(person.email, profileName)
 
     /** The record, plus whatever was held under requests since declined or withdrawn. Newest first. */
-    val record get() = (events + held.values.flatten()).sortedByDescending { it.at }
+    val record get() = (events + held.values.flatten()).mapNotNull { rejudge(it, pictureSensitivity) }.sortedByDescending { it.at }
 
     val moments get() = record.map {
         Moment(it.id, it.at, it.severity.takeIf { _ -> it.kind == "detection" }, it.status, it.from, it.device)

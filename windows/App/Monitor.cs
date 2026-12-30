@@ -199,19 +199,21 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         var print = Capture.Print(picture);
         if (print == lastPicture && Idle() > Away) return;
         lastPicture = print;
-        if (imageJudge.Score(picture) is not { } score || ImageCheck.Severity(score, sensitivity) is not { } severity) return;
+        // Anything the most sensitive level would flag is saved, so that changing level can re-judge it.
+        if (imageJudge.Score(picture) is not { } score || ImageCheck.Severity(score, Sensitivity.High) is not { } severity) return;
+        var quiet = ImageCheck.Severity(score, sensitivity) == null;
         var current = open is { } o && o.App == app && o.Site == shown.Site ? o.Entry : null;
         // Alone, a picture starts an entry only now and then. Kept apart by severity, so a faint match
         // does not hide a sure one that follows it.
         if (current == null)
         {
-            if (!pictureRepeats.Allow($"picture{severity}", app, shown.Site)) return;
+            if (!pictureRepeats.Allow($"picture{severity}{quiet}", app, shown.Site)) return;
             current = Start(app, shown);
         }
         // The first picture on a window other than the first keeps that window's sketch too.
         if (!current.HasPicture && current.Sketch != null && shown.Sketch != null && shown.Sketch != current.Sketch)
             current.Screen(Now(), shown.Sketch, [ScreenEntry.PictureWord]);
-        current.Picture(severity, score);
+        current.Picture(severity, score, quiet);
     }
 
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -243,7 +245,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     {
         if (open is not { } done) return;
         open = null;
-        outbox.Add(Event.Detection(store.DeviceId, done.App, done.Entry, done.At, done.Visit));
+        outbox.Add(Event.Detection(store.DeviceId, done.App, done.Entry, done.At, done.Visit, done.Site));
     }
 
     private static string AppName(uint process)

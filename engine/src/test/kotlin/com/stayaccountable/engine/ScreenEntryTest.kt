@@ -122,4 +122,25 @@ class ScreenEntryTest {
     fun `an entry of one screen lists no others`() {
         assertEquals(null, ScreenEntry().apply { word("lingerie", 6) }.fields()["screens"])
     }
+
+    @Test
+    fun aPictureUnderThePartnersLevelIsKeptButAddsNothing() {
+        val entry = ScreenEntry()
+        entry.add("cat", 9, 9, 1, emptyMap())
+        entry.picture(5, 0.25, quiet = true)
+        assertEquals(9, entry.severity)
+        assertEquals(null, entry.fields()["picture"])
+        entry.picture(9, 0.95)
+        assertEquals(10, entry.severity)
+        assertEquals(true, entry.fields()["picture"])
+    }
+
+    @Test
+    fun aQuietPictureAloneSaysSo() {
+        val entry = ScreenEntry()
+        entry.picture(5, 0.25, quiet = true)
+        assertEquals(5, entry.severity)
+        assertEquals(true, entry.fields()["quiet"])
+        assertEquals(0.25, entry.fields()["score"])
+    }
 }
