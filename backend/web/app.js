@@ -566,7 +566,7 @@ function screenCard(data, shot, open, toggle, sited) {
         // Kept on every screen of a day that has any site, so the bar below does not move.
         sited && h('b', { class: 'site' }, shot.event.site || '\u00a0'))),
     !open ? h('button', { type: 'button', class: 'veil', onclick: toggle }, 'Tap to show')
-      : h('button', { type: 'button', class: 'revealed', 'aria-label': 'Hide this session', onclick: toggle },
+      : h('button', { type: 'button', class: 'revealed', 'aria-label': 'Hide this day', onclick: toggle },
         sketchView(shot) ?? h('span', { class: 'muted' }, shot.picture ? 'No picture was saved or sent, and there is no sketch.' : 'No sketch of this screen.'),
         h('span', { class: 'muted' }, 'Tap to hide')),
   );
@@ -641,7 +641,8 @@ function flagScreen(data, id) {
     at = Math.max(0, Math.min(shots.length - 1, next));
     const shot = shots[at];
     const group = sessionOf(shot);
-    const key = group[0].id;
+    // One tap shows the whole day, so each session does not need its own.
+    const key = midnight(shot.at);
     const open = state.open.has(key);
     state.shot = shot.id;
     noteOpened(shot.event.id);

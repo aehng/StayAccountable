@@ -43,9 +43,9 @@ class PersonActivity : PartnerScreen() {
     // The level a word had before the last save, to take it back.
     private var saved: Pair<String, Int>? = null
     private val looked by lazy { Looked(this) }
-    // The screen the day's bar is on, and the sessions whose words have been shown.
+    // The screen the day's bar is on, and the days whose words have been shown.
     private var shotId: String? = null
-    private val opened = mutableSetOf<String>()
+    private val opened = mutableSetOf<Long>()
     private var filter = 0
     private var alerts: Map<String, Int> = ALERT_DEFAULTS
     private var preset = "balanced"
@@ -355,7 +355,8 @@ class PersonActivity : PartnerScreen() {
             at = next.coerceIn(0, screens.size - 1)
             val shot = screens[at]
             val session = sessions.first { shot in it }
-            val key = session.first().id
+            // One tap shows the whole day, so each session does not need its own.
+            val key = midnight(shot.at)
             val open = key in opened
             shotId = shot.id
             looked.open(shot.event.id)
@@ -456,7 +457,7 @@ class PersonActivity : PartnerScreen() {
         card.addView(middle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(280)).apply { topMargin = dp(10) })
         if (!open) {
             middle.background = box(R.color.card, 16, R.color.outline, 2)
-            middle.contentDescription = "Tap to show this session"
+            middle.contentDescription = "Tap to show this day"
             middle.addView(TextView(context).apply {
                 text = "Tap to show"
                 textSize = 16f
@@ -466,7 +467,7 @@ class PersonActivity : PartnerScreen() {
             })
             return
         }
-        middle.contentDescription = "Sketch of the screen. Tap to hide this session"
+        middle.contentDescription = "Sketch of the screen. Tap to hide this day"
         // A computer records no snippet, so the word itself marks the place.
         val spots = shot.items.map { it.spot to it.snippet.ifEmpty { it.word } }
         if (shot.sketch.isEmpty()) middle.muted(if (shot.picture) "No picture was saved or sent, and there is no sketch." else "No sketch of this screen.")
