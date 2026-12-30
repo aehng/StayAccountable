@@ -77,7 +77,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private bool sawHealth;
     private DateTime lastCheckIn;
     private Matcher matcher = new(words);
-    private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(10);
     private readonly Judge judge = new(AppContext.BaseDirectory);
     private readonly ImageJudge imageJudge = new(AppContext.BaseDirectory);
     private readonly RepeatFilter pictureRepeats = new(windowMs: 5 * 60_000);
