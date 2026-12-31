@@ -10,30 +10,36 @@ using StayAccountable.Engine;
 namespace StayAccountable.Client;
 
 /// <summary>
-/// The phone's picture classifier (SwiftFormer-XS), run on this computer. It only reads the pixels it is
+/// The phone's two picture classifiers, run on this computer. They only read the pixels they are
 /// given: nothing is written or sent.
 /// </summary>
 public sealed class ImageJudge(string folder) : IDisposable
 {
-    private const int Size = 224;
-    private InferenceSession? session;
+    // Which file, the size of picture it takes, and which of its answers says how explicit that is.
+    private readonly Model first = new(Path.Combine(folder, "image.onnx"), 224, 1);
+    private readonly Model second = new(Path.Combine(folder, "image-second.onnx"), 384, 0);
 
     /// <summary>Why the model cannot run here, or null if it can.</summary>
     public string? Problem()
     {
         try
         {
-            using var blank = new Bitmap(Size, Size);
-            Explicit(blank, new Square(0, 0, Size));
+            using var blank = new Bitmap(224, 224);
+            first.Highest(blank);
+            second.Highest(blank);
             return null;
         }
         catch (Exception e) { return e.Message; }
     }
 
-    /// <summary>The highest explicit score over the picture's squares, or null when the model cannot run.</summary>
+    /// <summary>How explicit the picture is, as <see cref="ImageCheck.Agreed"/> puts the two answers together, or null when the models cannot run.</summary>
     public float? Score(Bitmap picture)
     {
-        try { return ImageCheck.Squares(picture.Width, picture.Height).Max(square => Explicit(picture, square)); }
+        try
+        {
+            var found = first.Highest(picture);
+            return ImageCheck.Agreed(found, ImageCheck.Suspicious(found) ? second.Highest(picture) : null);
+        }
         catch (Exception e) when (e is OnnxRuntimeException or IOException or DllNotFoundException or TypeInitializationException
                                       or OutOfMemoryException or ExternalException or ArgumentException)
         {
@@ -54,43 +60,56 @@ public sealed class ImageJudge(string folder) : IDisposable
         return to;
     }
 
-    private float Explicit(Bitmap picture, Square square)
+    private sealed class Model(string file, int size, int answer) : IDisposable
     {
-        using var options = new SessionOptions { IntraOpNumThreads = 2 };
-        session ??= new InferenceSession(Path.Combine(folder, "image.onnx"), options);
-        var side = square.Side;
-        var part = Resize(picture, new Rectangle(square.X, square.Y, side, side), side, side);
-        try
+        private InferenceSession? session;
+
+        /// <summary>The highest explicit score over the picture's squares.</summary>
+        public float Highest(Bitmap picture) => ImageCheck.Squares(picture.Width, picture.Height).Max(square => Explicit(picture, square));
+
+        private float Explicit(Bitmap picture, Square square)
         {
-            // Halved in steps: one large shrink would skip most of the pixels.
-            while (part.Width >= Size * 2)
+            using var options = new SessionOptions { IntraOpNumThreads = 2 };
+            session ??= new InferenceSession(file, options);
+            var side = square.Side;
+            var part = Resize(picture, new Rectangle(square.X, square.Y, side, side), side, side);
+            try
             {
-                var half = Resize(part, new Rectangle(0, 0, part.Width, part.Height), part.Width / 2, part.Height / 2);
-                part.Dispose();
-                part = half;
+                // Halved in steps: one large shrink would skip most of the pixels.
+                while (part.Width >= size * 2)
+                {
+                    var half = Resize(part, new Rectangle(0, 0, part.Width, part.Height), part.Width / 2, part.Height / 2);
+                    part.Dispose();
+                    part = half;
+                }
+                using var small = Resize(part, new Rectangle(0, 0, part.Width, part.Height), size, size);
+                var pixels = new int[size * size];
+                var bits = small.LockBits(new Rectangle(0, 0, size, size), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+                try { Marshal.Copy(bits.Scan0, pixels, 0, pixels.Length); }
+                finally { small.UnlockBits(bits); }
+                var values = new float[3 * size * size];
+                for (var i = 0; i < pixels.Length; i++)
+                {
+                    values[i] = (pixels[i] >> 16) & 255;
+                    values[size * size + i] = (pixels[i] >> 8) & 255;
+                    values[2 * size * size + i] = pixels[i] & 255;
+                }
+                using var result = session.Run([NamedOnnxValue.CreateFromTensor("image", new DenseTensor<float>(values, new[] { 1, 3, size, size }))]);
+                return result[0].AsEnumerable<float>().ElementAt(answer);
             }
-            using var small = Resize(part, new Rectangle(0, 0, part.Width, part.Height), Size, Size);
-            var pixels = new int[Size * Size];
-            var bits = small.LockBits(new Rectangle(0, 0, Size, Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-            try { Marshal.Copy(bits.Scan0, pixels, 0, pixels.Length); }
-            finally { small.UnlockBits(bits); }
-            var values = new float[3 * Size * Size];
-            for (var i = 0; i < pixels.Length; i++)
-            {
-                values[i] = (pixels[i] >> 16) & 255;
-                values[Size * Size + i] = (pixels[i] >> 8) & 255;
-                values[2 * Size * Size + i] = pixels[i] & 255;
-            }
-            using var result = session.Run([NamedOnnxValue.CreateFromTensor("image", new DenseTensor<float>(values, new[] { 1, 3, Size, Size }))]);
-            // Gore, explicit, neither.
-            return result[0].AsEnumerable<float>().ElementAt(1);
-        }
-        finally { part.Dispose(); }
+            finally { part.Dispose(); }
     }
 
     public void Dispose()
     {
         session?.Dispose();
         session = null;
+    }
+    }
+
+    public void Dispose()
+    {
+        first.Dispose();
+        second.Dispose();
     }
 }

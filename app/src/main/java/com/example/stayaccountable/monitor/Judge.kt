@@ -15,7 +15,7 @@ class Judge(private val context: Context) {
     private val environment by lazy { OrtEnvironment.getEnvironment() }
     private val tokens by lazy { WordPiece(context.assets.open("context-vocab.txt").bufferedReader().use { it.readLines() }) }
     private var session: OrtSession? = null
-    private val judge = ContextJudge(::margin)
+    private val judge = ContextJudge(::answer)
 
     /** Null when the model cannot run; the match is recorded either way. */
     fun judge(text: String): Judgment? = try {
@@ -48,16 +48,15 @@ class Judge(private val context: Context) {
         }.also { session = it }
     }
 
-    /** Log-odds that the text is explicit. */
-    private fun margin(text: String): Float {
+    /** How ordinary, how suggestive and how explicit the text is. */
+    private fun answer(text: String): FloatArray {
         val model = session ?: load()
         val ids = tokens.encode(text)
         OnnxTensor.createTensor(environment, arrayOf(ids)).use { input ->
             OnnxTensor.createTensor(environment, arrayOf(LongArray(ids.size) { 1L })).use { mask ->
                 model.run(mapOf("input_ids" to input, "attention_mask" to mask)).use { result ->
                     @Suppress("UNCHECKED_CAST")
-                    val logits = (result[0].value as Array<FloatArray>)[0]
-                    return logits[1] - logits[0]
+                    return (result[0].value as Array<FloatArray>)[0]
                 }
             }
         }

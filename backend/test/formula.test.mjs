@@ -11,7 +11,7 @@ const cases = readFileSync(new URL('../../spec/formula-cases.tsv', import.meta.u
 
 test('the arithmetic shown matches every case', () => {
   for (const [parts, words] of cases) assert.equal(arithmetic(parts), words);
-  assert.equal(score(cases[4][0]), 8);
+  assert.equal(score(cases[4][0]), 7);
 });
 
 test('each result is explained', () => {

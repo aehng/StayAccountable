@@ -68,6 +68,10 @@ class Matcher(words: List<Word>) {
             "police escort", "military escort", "armed escort", "escort mission", "oral b", "oral history",
             "oral surgery", "oral health", "oral hygiene", "naked eye", "cumming ga", "cumming georgia",
             "cock a doodle", "blue tit", "blue tits",
+            "moby dick", "dick cheney", "dick clark", "dick tracy", "dick van dyke", "dick s sporting goods",
+            "philip k dick", "spotted dick", "super bowl xxx", "chicken breast", "chicken breasts", "turkey breast",
+            "duck breast", "breast cancer", "breast milk", "breast pump", "same sex marriage", "sex offender",
+            "sex ed", "sex education", "sex discrimination", "sex trafficking",
         ).map { it.split(' ') }
     }
 }

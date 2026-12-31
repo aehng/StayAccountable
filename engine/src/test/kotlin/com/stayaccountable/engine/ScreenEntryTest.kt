@@ -9,9 +9,14 @@ class ScreenEntryTest {
         add(word, severity, listed, count, label?.let { mapOf<String, Any>("context" to it) } ?: emptyMap())
 
     @Test
-    fun `a shop page adds half the second and a quarter of the third`() {
-        val entry = ScreenEntry().apply { word("bikini", 2); word("lingerie", 6); picture(5, 0.5) }
-        assertEquals(9, entry.severity)
+    fun `a second and third thing add to the score, within the strongest one's level`() {
+        assertEquals(6, ScreenEntry().apply { word("bikini", 2); word("nude", 5) }.severity)
+        assertEquals(10, ScreenEntry().apply { word("bikini", 2); word("sex", 8, "likely"); picture(5, 0.5) }.severity)
+    }
+
+    @Test
+    fun `a lingerie shop is medium however many of its words are listed`() {
+        assertEquals(7, ScreenEntry().apply { word("lingerie", 6); word("bra", 5); word("panties", 5); picture(5, 0.5) }.severity)
     }
 
     @Test
@@ -41,8 +46,8 @@ class ScreenEntryTest {
     }
 
     @Test
-    fun `low words alone never reach high`() {
-        assertEquals(7, ScreenEntry().apply { word("a", 4); word("b", 4); word("c", 4); word("d", 4) }.severity)
+    fun `low words alone stay low`() {
+        assertEquals(4, ScreenEntry().apply { word("a", 4); word("b", 4); word("c", 4); word("d", 4) }.severity)
     }
 
     @Test
@@ -63,7 +68,7 @@ class ScreenEntryTest {
         assertEquals("lingerie", fields["word"])
         assertEquals("our lingerie range", fields["snippet"])
         assertEquals("unclear", fields["context"])
-        assertEquals(9, fields["severity"])
+        assertEquals(7, fields["severity"])
         assertEquals(true, fields["picture"])
         assertEquals(listOf("lingerie", "picture", "bikini"), (fields["items"] as List<*>).map { (it as Map<*, *>)["word"] })
     }

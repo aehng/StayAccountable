@@ -3,26 +3,26 @@
 export const GAP_MS = 5 * 60 * 1000;
 
 // single: one screen scoring this much. count: this many screens scoring at least floor.
+// Partners see these as High, Medium and Low. Low, the most explicit screens only, is what they start with.
 export const PRESETS = {
-  strict: { single: 5, count: 3, floor: 0 },
-  balanced: { single: 9, count: 3, floor: 5 },
-  relaxed: { single: null, count: 2, floor: 9 },
+  // summary: a screen that did not alert anyone is in the daily summary from this score.
+  strict: { single: 5, count: 3, floor: 0, summary: 5 },
+  balanced: { single: 8, count: 3, floor: 5, summary: 5 },
+  relaxed: { single: 9, count: null, floor: 9, summary: 8 },
 };
-// A screen that did not alert anyone is in the daily summary from this score.
-export const SUMMARY_FROM = 5;
 
 /** A partner who had every level set to never, before presets, keeps flag alerts off. */
 export function presetOf(partner) {
   if (partner?.preset === 'off' || PRESETS[partner?.preset]) return partner.preset;
   const old = partner?.alerts;
-  return old && old.high === 2 && old.medium === 2 && old.low === 2 ? 'off' : 'balanced';
+  return old && old.high === 2 && old.medium === 2 && old.low === 2 ? 'off' : 'relaxed';
 }
 
 /** Why a visit with these screen scores is worth an alert: 'single', 'count' or null. */
 export function qualifies(preset, scores) {
   const rule = PRESETS[preset];
-  if (rule.single !== null && scores.some((s) => s >= rule.single)) return 'single';
-  return scores.filter((s) => s >= rule.floor).length >= rule.count ? 'count' : null;
+  if (scores.some((s) => s >= rule.single)) return 'single';
+  return rule.count !== null && scores.filter((s) => s >= rule.floor).length >= rule.count ? 'count' : null;
 }
 
 /**
@@ -40,5 +40,5 @@ export function decide(preset, scores, told) {
   }
   const why = qualifies(preset, scores);
   if (why) return { what: 'now', why, told: { top: score, more: 0, moreTop: 0 } };
-  return { what: score >= SUMMARY_FROM ? 'day' : 'none', told };
+  return { what: score >= PRESETS[preset].summary ? 'day' : 'none', told };
 }

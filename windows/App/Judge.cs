@@ -17,7 +17,7 @@ public sealed class Judge : IDisposable
     public Judge(string folder)
     {
         this.folder = folder;
-        judge = new ContextJudge(Margin);
+        judge = new ContextJudge(Answer);
     }
 
     /// <summary>Why the model cannot run here, or null if it can.</summary>
@@ -38,8 +38,8 @@ public sealed class Judge : IDisposable
         }
     }
 
-    /// <summary>Log-odds that the text is explicit.</summary>
-    private float Margin(string text)
+    /// <summary>How ordinary, how suggestive and how explicit the text is.</summary>
+    private float[] Answer(string text)
     {
         using var options = new SessionOptions { IntraOpNumThreads = 2 };
         session ??= new InferenceSession(Path.Combine(folder, "context.onnx"), options);
@@ -51,8 +51,7 @@ public sealed class Judge : IDisposable
             NamedOnnxValue.CreateFromTensor("input_ids", new DenseTensor<long>(ids, shape)),
             NamedOnnxValue.CreateFromTensor("attention_mask", new DenseTensor<long>(Enumerable.Repeat(1L, ids.Length).ToArray(), shape)),
         ]);
-        var logits = result[0].AsEnumerable<float>().ToArray();
-        return logits[1] - logits[0];
+        return result[0].AsEnumerable<float>().ToArray();
     }
 
     public void Dispose()

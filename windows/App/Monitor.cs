@@ -79,6 +79,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private Matcher matcher = new(words);
     private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(10);
     private readonly Judge judge = new(AppContext.BaseDirectory);
+    private readonly AdultSites adultSites = new(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "adult-sites.bin")));
     private readonly ImageJudge imageJudge = new(AppContext.BaseDirectory);
     private readonly RepeatFilter pictureRepeats = new(windowMs: 5 * 60_000);
     private Sensitivity sensitivity = Sensitivity.High;
@@ -138,7 +139,8 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         var readable = Excerpt.Readable(matcher, counted.Keys, shown.Pieces.Select(piece => piece.Text).ToList());
         var found = counted.Where(f => readable.Contains(f.Key)).ToDictionary(f => f.Key, f => f.Value);
         // Every word is noted, so that the same ones do not start another entry for a minute.
-        var fresh = found.Keys.Count(w => repeats.Allow(w.Text, app, shown.Site)) > 0;
+        var adult = shown.Site != null && adultSites.Contains(shown.Site);
+        var fresh = found.Keys.Select(w => w.Text).Concat(adult ? [AdultSites.Word] : []).Count(w => repeats.Allow(w, app, shown.Site)) > 0;
         if (open is { } previous && (previous.App != app || previous.Site != shown.Site)) Record();
         // Words are placed on the sketch only when it is first drawn; later the window may have scrolled.
         var first = open == null && fresh;
@@ -153,6 +155,8 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
             var other = !first && shown.Sketch != null && shown.Sketch != current.Entry.Sketch
                 && found.Keys.Any(w => !current.Entry.Has(w.Text));
             var added = new List<string>();
+            if (adult && !current.Entry.Has(AdultSites.Word))
+                current.Entry.Add(AdultSites.Word, AdultSites.Severity, 1, context: AdultSites.Context, listed: AdultSites.Severity);
             foreach (var (word, times) in found)
             {
                 if (current.Entry.Has(word.Text)) current.Entry.Seen(word.Text, times);
@@ -184,7 +188,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         {
             if (Excerpt.Around(matcher, word.Text, piece.Text) is not { } excerpt) continue;
             var judged = judge.Of(excerpt);
-            entry.Add(word.Text, Severity.InContext(word.Severity, judged?.Label, word.Text, excerpt), times, spot, excerpt,
+            entry.Add(word.Text, Severity.InContext(word.Severity, judged?.Label, word.Text, excerpt, word.Chosen), times, spot, excerpt,
                 Trail.Of(piece.Path, piece.Editable), judged?.Label, judged?.Score, word.Severity, health);
             return;
         }
@@ -203,10 +207,12 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         if (print == lastPicture && Idle() > Away) return;
         lastPicture = print;
         // Anything the most sensitive level would flag is saved, so that changing level can re-judge it.
-        if (imageJudge.Score(picture) is not { } score || ImageCheck.Severity(score, Sensitivity.High) is not { } severity) return;
+        if (imageJudge.Score(picture) is not { } seen || ImageCheck.Severity(seen, Sensitivity.High) == null) return;
         // A faint match counts only when the screen's own words back it up.
         var texts = shown.Pieces.Select(piece => piece.Text).ToList();
-        var words = Excerpt.Readable(matcher, matcher.Count(shown.Text).Keys, texts);
+        var words = Excerpt.Readable(matcher, matcher.Count(shown.Text).Keys, texts).ToList();
+        var score = ImageCheck.Clothes(words) ? ImageCheck.Faint(seen) : seen;
+        if (ImageCheck.Severity(score, Sensitivity.High) is not { } severity) return;
         var supported = ImageCheck.Supports(words.Select(word => word.Text));
         var quiet = ImageCheck.Severity(score, sensitivity, supported) == null;
         var current = open is { } o && o.App == app && o.Site == shown.Site ? o.Entry : null;

@@ -2,8 +2,8 @@ package com.stayaccountable.engine
 
 /**
  * Everything found on one screen, recorded as one entry. It scores the strongest item, plus half the
- * second and a quarter of the third, up to 10. A repeat adds nothing, and neither does an item judged
- * harmless unless it is the strongest thing there.
+ * second and a quarter of the third, up to the top of the strongest item's level. A repeat adds nothing, and
+ * neither does an item judged harmless unless it is the strongest thing there.
  *
  * A screen of health or anatomy writing is held at Medium: the words it uses plainly count 7 at most, and so
  * does the screen, unless something else there counts 5 or more (another word, or a picture).
@@ -88,7 +88,7 @@ class ScreenEntry {
             val top = counted.firstOrNull() ?: return 0
             val more = counted.drop(1).filterNot { it.harmless }
             val quarters = top.counts * 4 + (more.getOrNull(0)?.counts ?: 0) * 2 + (more.getOrNull(1)?.counts ?: 0)
-            return minOf(quarters / 4, if (held) Severity.HEALTH_CAP else 10)
+            return minOf(quarters / 4, Severity.ceiling(top.counts))
         }
 
     /** Mild words alone, and medium ones the model judged harmless, are not worth a record. */

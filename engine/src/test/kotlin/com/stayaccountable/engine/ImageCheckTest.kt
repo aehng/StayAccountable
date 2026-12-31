@@ -56,4 +56,24 @@ class ImageCheckTest {
         assert(!ImageCheck.supports(emptyList()))
         assert(ImageCheck.supports(listOf("romance", "bikini")))
     }
+
+    @Test fun onlyWhatTheSecondModelConfirmsIsSure() {
+        assertEquals(0.9f, ImageCheck.agreed(0.77f, 0.8f))
+        assertEquals(0.95f, ImageCheck.agreed(0.95f, 0.8f))
+        assertEquals(0.89f, ImageCheck.agreed(0.95f, 0.6f))
+        assertEquals(0.6f, ImageCheck.agreed(0.6f, 0.1f))
+        assertEquals(0.3f, ImageCheck.agreed(0.3f, null))
+    }
+
+    @Test fun wordsForClothesExplainAPictureUnlessAStrongWordIsThereToo() {
+        assertEquals(true, ImageCheck.clothes(listOf(Word("bra", 5), Word("sexy", 4))))
+        assertEquals(false, ImageCheck.clothes(listOf(Word("panties", 5), Word("blowjob", 9))))
+        assertEquals(false, ImageCheck.clothes(listOf(Word("sexy", 4))))
+        assertEquals(5, ImageCheck.severity(ImageCheck.faint(0.95f), Sensitivity.HIGH))
+    }
+
+    @Test fun theSecondModelIsAskedOnlyAboutASuspiciousPicture() {
+        assertEquals(true, ImageCheck.suspicious(0.5f))
+        assertEquals(false, ImageCheck.suspicious(0.49f))
+    }
 }

@@ -7,21 +7,21 @@ test('every level boundary of each preset', () => {
   assert.equal(qualifies('strict', [5]), 'single');
   assert.equal(qualifies('strict', [1, 1]), null);
   assert.equal(qualifies('strict', [1, 1, 1]), 'count');
-  assert.equal(qualifies('balanced', [8]), null);
-  assert.equal(qualifies('balanced', [9]), 'single');
+  assert.equal(qualifies('balanced', [7]), null);
+  assert.equal(qualifies('balanced', [8]), 'single');
   assert.equal(qualifies('balanced', [5, 5]), null);
   assert.equal(qualifies('balanced', [5, 5, 4, 4]), null);
-  assert.equal(qualifies('balanced', [5, 8, 5]), 'count');
-  assert.equal(qualifies('relaxed', [10]), null);
-  assert.equal(qualifies('relaxed', [9, 8, 8, 8]), null);
-  assert.equal(qualifies('relaxed', [9, 9]), 'count');
+  assert.equal(qualifies('balanced', [5, 7, 5]), 'count');
+  assert.equal(qualifies('relaxed', [8, 8, 8, 8]), null);
+  assert.equal(qualifies('relaxed', [9]), 'single');
   assert.deepEqual(Object.keys(PRESETS), ['strict', 'balanced', 'relaxed']);
 });
 
-test('the daily summary takes screens from 5 that did not alert', () => {
+test('the daily summary takes screens that did not alert, on Low only high ones', () => {
   assert.equal(decide('balanced', [4]).what, 'none');
   assert.equal(decide('balanced', [5]).what, 'day');
-  assert.equal(decide('balanced', [8]).what, 'day');
+  assert.equal(decide('relaxed', [8]).what, 'day');
+  assert.equal(decide('relaxed', [7]).what, 'none');
   assert.equal(decide('off', [10]).what, 'off');
 });
 
@@ -36,9 +36,9 @@ test('after an alert only a higher score alerts again, and the rest are counted'
   assert.deepEqual([higher.what, higher.why, higher.told.top, higher.told.more], ['now', 'higher', 10, 2]);
 });
 
-test('a partner with no preset has balanced, unless every level was set to never', () => {
-  assert.equal(presetOf({}), 'balanced');
-  assert.equal(presetOf({ alerts: { high: 0, medium: 2, low: 2 } }), 'balanced');
+test('a partner with no preset gets only the most explicit, unless every level was set to never', () => {
+  assert.equal(presetOf({}), 'relaxed');
+  assert.equal(presetOf({ alerts: { high: 0, medium: 2, low: 2 } }), 'relaxed');
   assert.equal(presetOf({ alerts: { high: 2, medium: 2, low: 2 } }), 'off');
   assert.equal(presetOf({ preset: 'strict', alerts: { high: 2, medium: 2, low: 2 } }), 'strict');
 });
@@ -60,8 +60,8 @@ function replay(preset) {
   });
 }
 
-test('the sample day alerts 4 times when strict, twice when balanced and once when relaxed', () => {
+test('the sample day alerts 4 times when strict, and twice when balanced or relaxed', () => {
   const alerts = (preset) => replay(preset).filter((what) => what === 'now').length;
-  assert.deepEqual([alerts('strict'), alerts('balanced'), alerts('relaxed')], [4, 2, 1]);
+  assert.deepEqual([alerts('strict'), alerts('balanced'), alerts('relaxed')], [4, 2, 2]);
   assert.deepEqual(replay('balanced'), ['none', 'day', 'now', 'more', 'more', 'day', 'none', 'now', 'more', 'more']);
 });

@@ -26,6 +26,7 @@ fun inApp(event: Event) = if (event.site.isEmpty()) event.app else "${event.app}
 
 fun flagWhat(event: Event) = when {
     event.context == "picture" -> "picture"
+    event.context == "site" -> "adult website"
     event.picture -> "words and picture"
     event.items.size > 1 -> "words"
     else -> "word"

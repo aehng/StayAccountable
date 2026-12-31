@@ -20,11 +20,26 @@ public class ContextTests
     public void Tokens(string text, long[] ids) => Assert.Equal(ids, new WordPiece(Vocab, 8).Encode(text));
 
     [Theory]
-    [InlineData(9f, "likely")]
-    [InlineData(-0.1f, "harmless")]
-    [InlineData(0f, "unclear")]
-    [InlineData(7f, "unclear")]
-    public void Labels(float margin, string label) => Assert.Equal(label, new ContextJudge(_ => margin).Judge("x").Label);
+    [InlineData(0f, 0f, 3f, "likely")]
+    [InlineData(1f, 1f, 1f, "unclear")]
+    [InlineData(3f, 0f, 0f, "harmless")]
+    [InlineData(0f, 3f, 0f, "unclear")]
+    [InlineData(2f, -3f, 1.5f, "unclear")]
+    public void Labels(float ordinary, float between, float explicitly, string label) =>
+        Assert.Equal(label, new ContextJudge(_ => [ordinary, between, explicitly]).Judge("x").Label);
+
+    [Theory]
+    [InlineData("pornhub.com", true)]
+    [InlineData("www.pornhub.com", true)]
+    [InlineData("de.pornhub.com", true)]
+    [InlineData("anything.xxx", true)]
+    [InlineData("google.com", false)]
+    [InlineData("en.wikipedia.org", false)]
+    [InlineData("plannedparenthood.org", false)]
+    [InlineData("com", false)]
+    [InlineData("", false)]
+    public void KnownSites(string host, bool known) =>
+        Assert.Equal(known, new AdultSites(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "adult-sites.bin"))).Contains(host));
 
     [Fact]
     public void Where()
@@ -77,6 +92,15 @@ public class ContextTests
         Assert.Equal([new Square(0, 0, 1080), new Square(0, 1200, 1080)], ImageCheck.Squares(1080, 2280));
         Assert.Equal([new Square(0, 0, 1080), new Square(840, 0, 1080)], ImageCheck.Squares(1920, 1080));
         Assert.Equal([new Square(50, 0, 1000)], ImageCheck.Squares(1100, 1000));
+        Assert.Equal(0.9f, ImageCheck.Agreed(0.77f, 0.8f));
+        Assert.Equal(0.89f, ImageCheck.Agreed(0.95f, 0.6f));
+        Assert.Equal(0.6f, ImageCheck.Agreed(0.6f, 0.1f));
+        Assert.Equal(0.3f, ImageCheck.Agreed(0.3f, null));
+        Assert.True(ImageCheck.Clothes([new Word("bra", 5), new Word("sexy", 4)]));
+        Assert.False(ImageCheck.Clothes([new Word("panties", 5), new Word("blowjob", 9)]));
+        Assert.Equal(5, ImageCheck.Severity(ImageCheck.Faint(0.95f), Sensitivity.High));
+        Assert.True(ImageCheck.Suspicious(0.5f));
+        Assert.False(ImageCheck.Suspicious(0.49f));
         Assert.Equal(5, ImageCheck.Severity(0.2f, Sensitivity.High));
         Assert.Equal(9, ImageCheck.Severity(0.9f, Sensitivity.High));
         Assert.Null(ImageCheck.Severity(0.19f, Sensitivity.High));

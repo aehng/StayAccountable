@@ -22,10 +22,19 @@ enum class Sensitivity(val key: String, val from: Float) {
 /** The rules for checking pictures of the screen. The model itself runs in the app. */
 object ImageCheck {
     private const val SURE = 0.9f
+    private const val SUSPICIOUS = 0.5f
+    private const val CONFIRMED = 0.7f
+    private val WORN = setOf("swimsuit", "bikini", "beachwear", "lingerie", "underwear", "panties", "bra")
     private val AFFECTION = setOf("kiss", "flirt", "romance")
 
     /** Whether the listed words on a screen back up a faint picture. Everyday affection words do not. */
     fun supports(words: Collection<String>): Boolean = words.any { it !in AFFECTION }
+
+    /**
+     * Whether the screen's words say the picture is of clothes: a shop's "bra" or "bikini", and no strong word.
+     * Both models can take a worn set of underwear for more than it is.
+     */
+    fun clothes(words: Collection<Word>): Boolean = words.any { it.word in WORN } && words.none { it.severity >= 8 }
 
     /** The model sees one square at a time, so a tall or wide screen is checked end by end. */
     fun squares(width: Int, height: Int): List<Square> {
@@ -37,6 +46,22 @@ object ImageCheck {
             if (height > width) Square(0, start, side) else Square(start, 0, side)
         }
     }
+
+    /** Whether the first model's answer is worth asking the second, slower one about. */
+    fun suspicious(first: Float) = first >= SUSPICIOUS
+
+    /**
+     * One score from the two models. The first often takes underwear in a shop for more than it is, so only
+     * what the second confirms counts as sure, and anything else stays faint. [second] is null when it was not asked.
+     */
+    fun agreed(first: Float, second: Float?): Float = when {
+        second == null -> first
+        second >= CONFIRMED -> maxOf(first, SURE)
+        else -> faint(first)
+    }
+
+    /** [score] kept under what counts as sure. */
+    fun faint(score: Float) = minOf(score, SURE - 0.01f)
 
     /**
      * The severity to record for [score], or null for no flag. A faint score counts as medium, which by

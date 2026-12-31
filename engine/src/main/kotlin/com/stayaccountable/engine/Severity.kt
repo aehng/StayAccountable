@@ -1,8 +1,19 @@
 package com.stayaccountable.engine
 
-/** How context changes a match. Explicit context makes it high; harmless context lowers it one level. It never hides it. */
+/** How context changes a match. Only explicit context makes it High; unclear context holds it at Medium and harmless at Low. */
 object Severity {
     private const val HIGH = 8
+    private const val MEDIUM = 5
+
+    /**
+     * The most a screen can score when [strongest] is the strongest thing on it: the top of its level. Several
+     * mild things are still mild, so they never add up to the next level.
+     */
+    fun ceiling(strongest: Int) = when {
+        strongest >= HIGH -> 10
+        strongest >= MEDIUM -> HIGH - 1
+        else -> MEDIUM - 1
+    }
 
     /** The most a word that health writing uses plainly counts for on a health or anatomy page: Medium. */
     const val HEALTH_CAP = 7
@@ -29,13 +40,17 @@ object Severity {
     /**
      * [around] is the words around the match. The context model calls a kiss in a cartoon or a children's
      * story explicit, so there "likely" does not raise the everyday words.
+     *
+     * A weight a partner [chosen] is theirs: unclear context leaves it alone and harmless context lowers it one
+     * level. Without a label (the model could not run) the list's level stands.
      */
-    fun inContext(severity: Int, label: String?, word: String = "", around: String = ""): Int = when {
+    fun inContext(severity: Int, label: String?, word: String = "", around: String = "", chosen: Boolean = false): Int = when {
         label == "likely" && word in AFFECTION && STORY.containsMatchIn(around) -> severity
         label == "likely" -> maxOf(severity, HIGH)
+        label == "unclear" -> if (chosen) severity else minOf(severity, HIGH - 1)
         label != "harmless" -> severity
-        severity >= 8 -> 5
-        severity >= 5 -> 3
+        severity >= HIGH -> if (chosen) MEDIUM else MEDIUM - 1
+        severity >= MEDIUM -> 3
         else -> severity
     }
 }

@@ -96,7 +96,7 @@ test('a higher score in the same visit alerts again, and what was told is noted 
 test('the same screen is not counted twice when a run is repeated', async () => {
   await pair('me');
   await device('me', Date.now());
-  await event('me', 'e1', { kind: 'detection', severity: 5, app: 'Chrome', visit: 'v1' }, Date.now() - 20e3);
+  await event('me', 'e1', { kind: 'detection', severity: 8, app: 'Chrome', visit: 'v1' }, Date.now() - 20e3);
   await sweep();
   await db.commit([db.remove('system/alerts')]);
   await sweep();
@@ -121,7 +121,7 @@ test('each partner has their own preset', async () => {
   await db.set('users/oz-strict/pushTokens/p1', { token: 'strict' });
   await db.set('users/oz-off/pushTokens/p1', { token: 'off' });
   await device('oz', Date.now());
-  await event('oz', 'e1', { kind: 'detection', severity: 5, app: 'Chrome', visit: 'v1' }, Date.now() - 20e3);
+  await event('oz', 'e1', { kind: 'detection', severity: 8, app: 'Chrome', visit: 'v1' }, Date.now() - 20e3);
   await sweep();
   assert.deepEqual(sent, ['strict: oz: flagged word recorded']);
   assert.deepEqual((await db.list('digests')).map((d) => d.id), ['oz_oz-pat']);
@@ -131,7 +131,7 @@ test('each partner has their own preset', async () => {
 const SAMPLE = [[485, 'Messages', 2], [552, 'News', 7], [750, 'Shop', 9], [751, 'Shop', 8], [754, 'Shop', 8], [900, 'Photos', 5],
   [1040, 'Forum', 4], [1360, 'Browser', 10], [1361, 'Browser', 10], [1363, 'Browser', 9]];
 
-for (const [preset, alerts] of [['strict', 4], ['balanced', 2], ['relaxed', 1]]) {
+for (const [preset, alerts] of [['strict', 4], ['balanced', 2], ['relaxed', 2]]) {
   test(`the sample day gives ${alerts} alerts when ${preset}`, async () => {
     const uid = `day-${preset}`;
     await pair(uid);
@@ -392,7 +392,7 @@ test('Missing spells are pushed, saved for the daily summary or dropped, as the 
   await prefs('vi', { high: 0, medium: 1, low: 2, breaks: 1 });
   const start = quarter(Date.now());
   await device('vi', start + 40 * H);
-  await event('vi', 'm', { kind: 'detection', severity: 6, app: 'Chrome' }, start - 40e3);
+  await event('vi', 'm', { kind: 'detection', severity: 8, app: 'Chrome' }, start - 40e3);
   await event('vi', 'h', { kind: 'detection', severity: 8, app: 'Mail' }, start - 30e3);
   await event('vi', 'b', { kind: 'status', status: 'access_lost', at: start }, start - 20e3);
   await sweep(start);

@@ -287,7 +287,7 @@ object Repo {
             // As the server reads it: every level set to never, before presets, means off.
             val off = listOf("high", "medium", "low").all { alerts[it] == 2 }
             val preset = doc?.getString("preset")?.takeIf { name -> Formula.PRESETS.any { it.first == name } }
-            onChange(preset ?: if (off) "off" else "balanced", alerts)
+            onChange(preset ?: if (off) "off" else "relaxed", alerts)
         }
 
     fun watchSuggestions(owner: String, onChange: (List<Suggestion>) -> Unit): ListenerRegistration =
@@ -386,7 +386,7 @@ object Repo {
         sketch = doc.getString("sketch").orEmpty(),
         spot = doc.getString("spot").orEmpty(),
         told = ((doc.get("alerts") as? Map<*, *>)?.get(uid) as? Map<*, *>)?.let {
-            Told(it["what"] as? String ?: "", it["preset"] as? String ?: "balanced", it["why"] as? String)
+            Told(it["what"] as? String ?: "", it["preset"] as? String ?: "relaxed", it["why"] as? String)
         },
     )
 

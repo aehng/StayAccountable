@@ -4,8 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SeverityTest {
-    @Test fun `harmless context lowers a match one level and never removes it`() {
-        assertEquals(5, Severity.inContext(9, "harmless"))
+    @Test fun `harmless context makes a match low and never removes it`() {
+        assertEquals(4, Severity.inContext(9, "harmless"))
         assertEquals(3, Severity.inContext(7, "harmless"))
         assertEquals(2, Severity.inContext(2, "harmless"))
     }
@@ -24,14 +24,22 @@ class SeverityTest {
         assertEquals(8, Severity.inContext(6, "likely", "lingerie", "animated lingerie"))
     }
 
-    @Test fun `any other label leaves it alone`() {
-        for (label in listOf("unclear", null)) assertEquals(9, Severity.inContext(9, label))
+    @Test fun `without explicit context nothing is high`() {
+        assertEquals(7, Severity.inContext(10, "unclear"))
+        assertEquals(5, Severity.inContext(5, "unclear"))
+    }
+
+    @Test fun `the list's level stands when the model could not run`() = assertEquals(9, Severity.inContext(9, null))
+
+    @Test fun `a weight the partner chose is not held down`() {
+        assertEquals(9, Severity.inContext(9, "unclear", chosen = true))
+        assertEquals(5, Severity.inContext(9, "harmless", chosen = true))
     }
 
     @Test fun `partner weights change, add and remove words`() {
         val base = listOf(Word("kiss", 3), Word("sex", 7), Word("nude", 8))
         val result = WordList.apply(base, mapOf("Kiss" to 0, "sex" to 9, "casino" to 5, " " to 5))
-        assertEquals(listOf(Word("sex", 9), Word("nude", 8), Word("casino", 5)), result)
+        assertEquals(listOf(Word("sex", 9, chosen = true), Word("nude", 8), Word("casino", 5, chosen = true)), result)
     }
 
     @Test

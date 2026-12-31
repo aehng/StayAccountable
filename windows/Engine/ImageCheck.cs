@@ -11,7 +11,8 @@ public enum Sensitivity { High, Medium, Low }
 /// <summary>The rules for checking pictures of the screen. The model itself runs in the app.</summary>
 public static class ImageCheck
 {
-    private const float Sure = 0.9f;
+    private const float Sure = 0.9f, SuspiciousFrom = 0.5f, Confirmed = 0.7f;
+    private static readonly HashSet<string> Worn = new() { "swimsuit", "bikini", "beachwear", "lingerie", "underwear", "panties", "bra" };
     private static readonly HashSet<string> Affection = new() { "kiss", "flirt", "romance" };
 
     /// <summary>Whether the listed words on a screen back up a faint picture. Everyday affection words do not.</summary>
@@ -19,6 +20,10 @@ public static class ImageCheck
 
     public static Sensitivity Level(string? key) =>
         key switch { "medium" => Sensitivity.Medium, "low" => Sensitivity.Low, _ => Sensitivity.High };
+
+    /// <summary>Whether the screen's words say the picture is of clothes: a shop's "bra" or "bikini", and no strong word.
+    /// Both models can take a worn set of underwear for more than it is.</summary>
+    public static bool Clothes(IReadOnlyCollection<Word> words) => words.Any(word => Worn.Contains(word.Text)) && words.All(word => word.Severity < 8);
 
     /// <summary>The model sees one square at a time, so a tall or wide screen is checked end by end.</summary>
     public static List<Square> Squares(int width, int height)
@@ -32,6 +37,17 @@ public static class ImageCheck
             return height > width ? new Square(0, start, side) : new Square(start, 0, side);
         }).ToList();
     }
+
+    /// <summary>Whether the first model's answer is worth asking the second, slower one about.</summary>
+    public static bool Suspicious(float first) => first >= SuspiciousFrom;
+
+    /// <summary>One score from the two models: only what the second confirms counts as sure, and anything else stays
+    /// faint. The second is null when it was not asked.</summary>
+    public static float Agreed(float first, float? second) =>
+        second == null ? first : second >= Confirmed ? Math.Max(first, Sure) : Faint(first);
+
+    /// <summary>A score kept under what counts as sure.</summary>
+    public static float Faint(float score) => Math.Min(score, Sure - 0.01f);
 
     /// <summary>The severity to record for a score, or null for no flag. A faint score counts as medium,
     /// and only when the screen's words support it.</summary>

@@ -48,7 +48,7 @@ class PersonActivity : PartnerScreen() {
     private val opened = mutableSetOf<Long>()
     private var filter = 0
     private var alerts: Map<String, Int> = ALERT_DEFAULTS
-    private var preset = "balanced"
+    private var preset = "relaxed"
     private val rows = mutableMapOf<String, View>()
     private var shown = false
 
@@ -212,9 +212,9 @@ class PersonActivity : PartnerScreen() {
         pictures.text("Picture checking", bold = true, top = 0)
         for (level in Sensitivity.entries) {
             val (name, about) = when (level) {
-                Sensitivity.HIGH -> "Most sensitive" to "Flags most swimwear being worn and much underwear when the screen also has a word from the list. Wrong more often."
-                Sensitivity.MEDIUM -> "Middle" to "Fewer false alarms. Misses some swimwear and revealing pictures."
-                Sensitivity.LOW -> "Least sensitive" to "Only what the phone is very sure of. Misses the most."
+                Sensitivity.HIGH -> "High" to "Also flags swimwear and underwear being worn, as Medium, when the screen has a word from the list. Wrong more often."
+                Sensitivity.MEDIUM -> "Medium" to "As High, but skips the faintest matches. Misses some swimwear and revealing pictures."
+                Sensitivity.LOW -> "Low" to "Only pictures that both checks on the device find explicit."
             }
             val chosen = level == data.pictureSensitivity
             pictures.option(name, about, chosen) { if (!chosen) Repo.setPictureLevel(data.uid, level).addOnFailureListener(::failed) }
@@ -510,6 +510,7 @@ class PersonActivity : PartnerScreen() {
                     "likely" -> "Context looks explicit"
                     "harmless" -> "Context may be harmless"
                     "unclear" -> "Context is unclear"
+                    "site" -> "The website is a known adult site"
                     else -> "Context was not judged"
                 },
                 bold = true,
@@ -540,7 +541,7 @@ class PersonActivity : PartnerScreen() {
         made.text("What made up the score: ${event.severity} of 10", bold = true, top = 0)
         for ((part, role) in Formula.roles(parts.map { it.first })) {
             val item = left.removeAt(left.indexOfFirst { it.first == part }).second
-            val name = if (part.context == "picture") "A picture" else if (shown) "“${item.word}”" else "A listed word"
+            val name = if (part.context == "picture") "A picture" else if (part.context == "site") "An adult website" else if (shown) "“${item.word}”" else "A listed word"
             val listed = item.listed?.takeIf { it != item.severity }?.let { ", listed as $it" }.orEmpty()
             made.text("$name: ${part.severity}, $role.", top = 8)
             made.muted("${Formula.context(part.context)}$listed.", top = 1, size = 13f)

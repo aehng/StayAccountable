@@ -46,7 +46,7 @@ public class WordWeightTests
     {
         var words = new List<Word> { new("kiss", 2), new("sex", 7) };
         var result = WordList.Apply(words, new Dictionary<string, int> { ["Kiss"] = 0, ["sex"] = 9, ["casino"] = 5, [" "] = 5 });
-        Assert.Equal(new[] { new Word("sex", 9), new Word("casino", 5) }, result);
+        Assert.Equal(new[] { new Word("sex", 9, true), new Word("casino", 5, true) }, result);
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public class WordWeightTests
         entry.Add("bikini", 2, 1);
         entry.Add("lingerie", 6, 3);
         entry.Add("model", 5, 1);
-        Assert.Equal(9, entry.Severity);
+        Assert.Equal(7, entry.Severity);
         Assert.Equal("lingerie", entry.Lead);
         Assert.Equal(new[] { "lingerie", "model", "bikini" }, entry.Items.Select(i => i.Word));
     }

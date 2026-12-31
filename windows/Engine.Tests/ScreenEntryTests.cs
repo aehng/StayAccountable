@@ -32,7 +32,8 @@ public class ScreenEntryDetailTests
     {
         var entry = With(("bikini", 2, null), ("lingerie", 6, null));
         entry.Picture(5, 0.5);
-        Assert.Equal(9, entry.Severity);
+        // Nothing on it is High, so it cannot add up to High.
+        Assert.Equal(7, entry.Severity);
         Assert.True(entry.HasPicture);
         Assert.Equal("lingerie", entry.Lead);
     }
@@ -64,7 +65,11 @@ public class ScreenEntryDetailTests
     {
         Assert.Equal(8, Severity.InContext(2, "likely"));
         Assert.Equal(10, Severity.InContext(10, "likely"));
-        Assert.Equal(5, Severity.InContext(9, "harmless"));
+        Assert.Equal(4, Severity.InContext(9, "harmless"));
+        Assert.Equal(7, Severity.InContext(10, "unclear"));
+        Assert.Equal(9, Severity.InContext(9, null));
+        Assert.Equal(9, Severity.InContext(9, "unclear", chosen: true));
+        Assert.Equal(5, Severity.InContext(9, "harmless", chosen: true));
         Assert.Equal(3, Severity.InContext(7, "harmless"));
         Assert.Equal(4, Severity.InContext(4, "harmless"));
         Assert.Equal(7, Severity.InContext(7, "unclear"));
