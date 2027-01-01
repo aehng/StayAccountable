@@ -21,4 +21,4 @@ Tools are listed in [development.md](development.md). Then:
 - `npm install` in `backend/` and `backend/worker/`
 - the Python packages in `sync/accuracy-run/requirements.txt`, for accuracy work only
 
-Deploy credentials are not synced.
+Deploy credentials are not in `sync/`. They live in `~/.secrets/stayaccountable/` on both computers, shared directly between them. Never copy them into the repo.
