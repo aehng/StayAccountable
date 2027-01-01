@@ -44,6 +44,10 @@ object Severity {
      * A weight a partner [chosen] is theirs: unclear context leaves it alone and harmless context lowers it one
      * level. Without a label (the model could not run) the list's level stands.
      */
+    /** An encyclopedia article is about its subject, not the thing itself: its words count [HEALTH_CAP] at most. */
+    fun onSite(severity: Int, site: String?, chosen: Boolean = false): Int =
+        if (!chosen && site != null && (site == "wikipedia.org" || site.endsWith(".wikipedia.org"))) minOf(severity, HEALTH_CAP) else severity
+
     fun inContext(severity: Int, label: String?, word: String = "", around: String = "", chosen: Boolean = false): Int = when {
         label == "likely" && word in AFFECTION && STORY.containsMatchIn(around) -> severity
         label == "likely" -> maxOf(severity, HIGH)

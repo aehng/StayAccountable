@@ -146,7 +146,8 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         var readable = Excerpt.Readable(matcher, counted.Keys, shown.Pieces.Select(piece => piece.Text).ToList());
         var found = counted.Where(f => readable.Contains(f.Key)).ToDictionary(f => f.Key, f => f.Value);
         // Every word is noted, so that the same ones do not start another entry for a minute.
-        var adult = shown.Site != null && adultSites.Contains(shown.Site);
+        var adult = (shown.Site != null && adultSites.Contains(shown.Site))
+            || AdultSites.Notice(shown.Pieces.Select(piece => piece.Text).ToList());
         var fresh = found.Keys.Select(w => w.Text).Concat(adult ? [AdultSites.Word] : []).Count(w => repeats.Allow(w, app, shown.Site)) > 0;
         if (open is { } previous && (previous.App != app || previous.Site != shown.Site)) Record();
         // Words are placed on the sketch only when it is first drawn; later the window may have scrolled.
@@ -195,11 +196,12 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         {
             if (Excerpt.Around(matcher, word.Text, piece.Text) is not { } excerpt) continue;
             var judged = judge.Of(excerpt);
-            entry.Add(word.Text, Severity.InContext(word.Severity, judged?.Label, word.Text, excerpt, word.Chosen), times, spot, excerpt,
+            var level = Severity.OnSite(Severity.InContext(word.Severity, judged?.Label, word.Text, excerpt, word.Chosen), shown.Site, word.Chosen);
+            entry.Add(word.Text, level, times, spot, excerpt,
                 Trail.Of(piece.Path, piece.Editable), judged?.Label, judged?.Score, word.Severity, health);
             return;
         }
-        entry.Add(word.Text, word.Severity, times, spot, listed: word.Severity, health: health);
+        entry.Add(word.Text, Severity.OnSite(word.Severity, shown.Site, word.Chosen), times, spot, listed: word.Severity, health: health);
     }
 
     /// <summary>Checks a picture of the window for explicit images. The picture is dropped as soon as it is scored.</summary>

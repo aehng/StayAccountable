@@ -176,6 +176,11 @@ public static class Severity
         @"\b(cartoons?|animated|animation|children['’]s|fairy ?tales?|puppets?|disney|pixar)\b",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
+    /** An encyclopedia article is about its subject, not the thing itself: its words count HealthCap at most. */
+    public static int OnSite(int severity, string? site, bool chosen = false) =>
+        !chosen && site != null && (site == "wikipedia.org" || site.EndsWith(".wikipedia.org", StringComparison.Ordinal))
+            ? Math.Min(severity, HealthCap) : severity;
+
     /** Only explicit context makes a word High; unclear holds it at Medium and harmless at Low, unless a partner chose its weight.
         The model calls a kiss in a cartoon or a children's story explicit, so there "likely" does not raise the everyday words. */
     public static int InContext(int severity, string? label, string word = "", string around = "", bool chosen = false) => label switch

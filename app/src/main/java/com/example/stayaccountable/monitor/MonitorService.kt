@@ -326,7 +326,7 @@ class MonitorService : AccessibilityService() {
         val site = siteOf(app, rootInActiveWindow)
         var current = open?.takeIf { it.app == app && it.site == site }
         // Every word is noted, so that the same ones do not start another entry for a minute.
-        val adult = site != null && adultSites.contains(site)
+        val adult = (site != null && adultSites.contains(site)) || AdultSites.notice(seen.map { it.text })
         val fresh = (found.keys.map { it.word } + listOfNotNull(AdultSites.WORD.takeIf { adult })).count { repeats.allow(it, app, site) } > 0
         if (current == null && fresh) {
             current = start(app, site, label)
@@ -360,7 +360,8 @@ class MonitorService : AccessibilityService() {
                 val detail = if (health) described + ("health" to true) else described
                 judged += "${word.word}:${detail["context"]}:${detail["score"]}"
                 // Explicit context makes it high and harmless context lowers it.
-                val severity = Severity.inContext(word.severity, detail["context"] as? String, word.word, detail["snippet"] as? String ?: "", word.chosen)
+                val inContext = Severity.inContext(word.severity, detail["context"] as? String, word.word, detail["snippet"] as? String ?: "", word.chosen)
+                val severity = Severity.onSite(inContext, site, word.chosen)
                 if (known) current.entry.offer(word.word, severity, word.severity, detail)
                 else {
                     current.entry.add(word.word, severity, word.severity, times, detail)

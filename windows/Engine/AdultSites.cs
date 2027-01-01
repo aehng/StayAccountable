@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -40,5 +41,21 @@ public class AdultSites(byte[] hashes)
             if (order < 0) low = middle + 1; else high = middle - 1;
         }
         return false;
+    }
+
+    private const RegexOptions Loose = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    private static readonly Regex Age = new(@"\b(over 18|18 or older|at least 18|18 years (of age|old)|of legal age|are you 18|i am 18|i'm 18|18 ?\+)", Loose);
+    private static readonly Regex Adult = new(@"\b(adults? only|adult (content|material|website|site|oriented|entertainment|videos?)|sexually explicit|explicit (content|material)|pornograph\w*)", Loose);
+    private static readonly Regex Choice = new(@"\b(enter|leave|exit|i agree|i am|yes|no)\b", Loose);
+
+    /// <summary>
+    /// Whether a screen is the age notice of an adult website: an age, words for adult content and a button
+    /// to go in or leave, all three. A site that is not on the list is caught by this. As the phone's.
+    /// </summary>
+    public static bool Notice(IReadOnlyList<string> texts)
+    {
+        var all = string.Join(" ", texts);
+        return Age.IsMatch(all) && Adult.IsMatch(all)
+            && texts.Any(text => text.Trim().Split(' ', '\n').Length <= 6 && Choice.IsMatch(text));
     }
 }

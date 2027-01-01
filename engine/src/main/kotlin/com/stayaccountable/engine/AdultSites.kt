@@ -35,6 +35,19 @@ class AdultSites(private val hashes: ByteArray) {
         const val CONTEXT = "site"
         const val SEVERITY = 9
         private const val WIDTH = 5
+        private val AGE = Regex("""\b(over 18|18 or older|at least 18|18 years (of age|old)|of legal age|are you 18|i am 18|i'm 18|18 ?\+)""", RegexOption.IGNORE_CASE)
+        private val ADULT = Regex("""\b(adults? only|adult (content|material|website|site|oriented|entertainment|videos?)|sexually explicit|explicit (content|material)|pornograph\w*)""", RegexOption.IGNORE_CASE)
+        private val CHOICE = Regex("""\b(enter|leave|exit|i agree|i am|yes|no)\b""", RegexOption.IGNORE_CASE)
+
+        /**
+         * Whether a screen is the age notice of an adult website: an age, words for adult content and a button
+         * to go in or leave, all three. A site that is not on the list is caught by this.
+         */
+        fun notice(texts: List<String>): Boolean {
+            val all = texts.joinToString(" ")
+            return AGE.containsMatchIn(all) && ADULT.containsMatchIn(all) &&
+                texts.any { it.trim().split(' ', '\n').size <= 6 && CHOICE.containsMatchIn(it) }
+        }
         private val ENDINGS = setOf("xxx", "porn", "sex", "adult")
     }
 }
