@@ -21,6 +21,15 @@ public class JudgeTests(ITestOutputHelper output)
         Assert.StartsWith("1.22", loaded.FileVersionInfo.ProductVersion);
     }
 
+    // Fails where the 8-bit model overflows and answers everything alike.
+    [Fact]
+    public void ExplicitAndOrdinaryTextAreToldApart()
+    {
+        using var judge = new Judge(Folder);
+        Assert.Equal("likely", judge.Of("free porn videos, she gets fucked hard")!.Label);
+        Assert.Equal("harmless", judge.Of("quarterly sales report, revenue is up eight percent")!.Label);
+    }
+
     [Fact]
     public void ContextCases()
     {

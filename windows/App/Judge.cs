@@ -20,6 +20,17 @@ public sealed class Judge : IDisposable
         judge = new ContextJudge(Answer);
     }
 
+    /// <summary>
+    /// How both kinds of model are run. Without the precise setting, a processor with no VNNI instructions (most
+    /// laptops before 2020) overflows in the 8-bit sums, and the context model then gives nearly the same answer to any text.
+    /// </summary>
+    internal static SessionOptions Options()
+    {
+        var options = new SessionOptions { IntraOpNumThreads = 2 };
+        options.AddSessionConfigEntry("session.x64quantprecision", "1");
+        return options;
+    }
+
     /// <summary>Why the model cannot run here, or null if it can.</summary>
     public string? Problem()
     {
@@ -41,7 +52,7 @@ public sealed class Judge : IDisposable
     /// <summary>How ordinary, how suggestive and how explicit the text is.</summary>
     private float[] Answer(string text)
     {
-        using var options = new SessionOptions { IntraOpNumThreads = 2 };
+        using var options = Options();
         session ??= new InferenceSession(Path.Combine(folder, "context.onnx"), options);
         tokens ??= new WordPiece(File.ReadAllLines(Path.Combine(folder, "context-vocab.txt")));
         var ids = tokens.Encode(text);

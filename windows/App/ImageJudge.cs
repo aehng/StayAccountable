@@ -69,7 +69,7 @@ public sealed class ImageJudge(string folder) : IDisposable
 
         private float Explicit(Bitmap picture, Square square)
         {
-            using var options = new SessionOptions { IntraOpNumThreads = 2 };
+            using var options = Judge.Options();
             session ??= new InferenceSession(file, options);
             var side = square.Side;
             var part = Resize(picture, new Rectangle(square.X, square.Y, side, side), side, side);

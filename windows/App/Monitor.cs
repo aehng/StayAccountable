@@ -134,6 +134,13 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         if (app == "LockApp" || Skips.Program(app)) return;
         var shown = ScreenReader.Look(window);
         if (shown.Private) return;
+        var first = Note(app, shown);
+        if (first || DateTime.UtcNow - lastLook >= LookEvery) Look(window, app, shown);
+    }
+
+    /// <summary>Adds the words on one screen of <paramref name="app"/> to the open entry. True when it started one.</summary>
+    public bool Note(string app, Shown shown)
+    {
         var counted = matcher.Count(shown.Text);
         // A word only in a web address path or a random code is not on the page.
         var readable = Excerpt.Readable(matcher, counted.Keys, shown.Pieces.Select(piece => piece.Text).ToList());
@@ -168,7 +175,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
             }
             if (other) current.Entry.Screen(Now(), shown.Sketch!, added);
         }
-        if (first || DateTime.UtcNow - lastLook >= LookEvery) Look(window, app, shown);
+        return first;
     }
 
     private ScreenEntry Start(string app, Shown shown)
@@ -254,7 +261,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput input);
 
     /// <summary>Writes the open entry, if there is one.</summary>
-    private void Record()
+    public void Record()
     {
         if (open is not { } done) return;
         open = null;
