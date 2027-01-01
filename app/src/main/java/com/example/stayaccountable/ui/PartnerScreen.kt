@@ -3,11 +3,13 @@ package com.example.stayaccountable.ui
 import android.text.InputType
 import android.widget.EditText
 import android.widget.LinearLayout
+import com.example.stayaccountable.BuildConfig
 import com.example.stayaccountable.R
 import com.example.stayaccountable.data.Allowed
 import com.example.stayaccountable.data.Event
 import com.example.stayaccountable.data.Repo
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.stayaccountable.engine.Feedback
 import com.stayaccountable.engine.Word
 import com.stayaccountable.engine.WordList
 
@@ -47,6 +49,20 @@ abstract class PartnerScreen : Screen() {
             .setPositiveButton(action) { _, _ -> onText(input.text.toString()) }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    /** Asks whether a flag was right, when that is turned on. Pressing the chosen answer clears it. */
+    protected fun LinearLayout.feedback(data: PersonData, event: Event) {
+        if (!BuildConfig.FLAG_FEEDBACK) return
+        muted("Was this flag right?", size = 13f)
+        val chosen = when (event.answer) {
+            true -> 0
+            false -> 1
+            null -> -1
+        }
+        choices(listOf("Right", "Wrong"), chosen, 4) {
+            Repo.setAnswer(data.uid, event, Feedback.press(event.answer, it == 0)).addOnFailureListener(::failed)
+        }
     }
 
     /** One request with whatever its partner can still do about it. */

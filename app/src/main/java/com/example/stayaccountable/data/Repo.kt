@@ -11,6 +11,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.ktx.auth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
@@ -42,6 +43,8 @@ data class Event(
     val site: String = "",
     /** Later screens in the same entry. The first screen's sketch is [sketch]. */
     val screens: List<Shot> = emptyList(),
+    /** Whether I said this flag was right or wrong. Null without an answer. */
+    val answer: Boolean? = null,
 )
 
 /** A later screen of an entry: its sketch, and the words first seen on it. */
@@ -275,6 +278,13 @@ object Repo {
     fun markFine(owner: String, event: Event) = userDoc(owner).collection(if (event.held) "held" else "events").document(event.id)
         .update(mapOf("fineAt" to FieldValue.serverTimestamp(), "fineBy" to uid))
 
+    /** A partner's right or wrong on a flag, kept on the flag itself. Null clears it. */
+    fun setAnswer(owner: String, event: Event, right: Boolean?) = userDoc(owner).collection(if (event.held) "held" else "events").document(event.id)
+        .update(
+            FieldPath.of("labels", uid.orEmpty()),
+            right?.let { mapOf("right" to it, "at" to FieldValue.serverTimestamp()) } ?: FieldValue.delete(),
+        )
+
     /** Their name and, if they added one, the number to call or text. */
     fun watchProfile(owner: String, onChange: (name: String, phone: String) -> Unit): ListenerRegistration =
         userDoc(owner).addSnapshotListener { doc, _ -> doc?.let { onChange(it.getString("name").orEmpty(), it.getString("phone").orEmpty()) } }
@@ -383,6 +393,7 @@ object Repo {
             )
         },
         picture = doc.getBoolean("picture") == true,
+        answer = ((doc.get("labels") as? Map<*, *>)?.get(uid) as? Map<*, *>)?.get("right") as? Boolean,
         sketch = doc.getString("sketch").orEmpty(),
         spot = doc.getString("spot").orEmpty(),
         told = ((doc.get("alerts") as? Map<*, *>)?.get(uid) as? Map<*, *>)?.let {

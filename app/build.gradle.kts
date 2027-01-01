@@ -24,6 +24,8 @@ android {
         buildConfigField("boolean", "USE_EMULATOR", (providers.gradleProperty("firebaseEmulator").orNull == "true").toString())
         // Also check each picture on the screen by itself. Off unless asked for, while its cost is weighed.
         buildConfigField("boolean", "EACH_PICTURE", (providers.gradleProperty("eachPicture").orNull == "true").toString())
+        // Lets a partner say a flag was right or wrong. Off unless asked for; the web has its own switch.
+        buildConfigField("boolean", "FLAG_FEEDBACK", (providers.gradleProperty("flagFeedback").orNull == "true").toString())
     }
 
     buildFeatures { buildConfig = true }

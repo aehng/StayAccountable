@@ -19,9 +19,10 @@ service cloud.firestore {
         allow read: if isUser(uid) || isPartnerOf(uid);
         allow create: if isUser(uid)
           && request.resource.data.kind in ['detection', 'status']
-          && request.resource.data.createdAt == request.time;
-        // A partner can say a flag was fine. The flag itself stays as it was.
-        allow update: if isPartnerOf(uid) && marksFine();
+          && request.resource.data.createdAt == request.time
+          && !('labels' in request.resource.data);
+        // A partner can say a flag was fine, or right or wrong. The flag itself stays as it was.
+        allow update: if isPartnerOf(uid) && (marksFine() || answersFlag());
       }
 
       function marksFine() {
@@ -29,6 +30,23 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fineAt', 'fineBy'])
           && request.resource.data.fineAt == request.time
           && request.resource.data.fineBy == request.auth.uid;
+      }
+
+      // labels.{partner}: whether that partner found the flag right, and when. Each partner sets, changes
+      // and clears only their own, and the monitored person none of them, not even when recording the flag.
+      function answersFlag() {
+        let before = resource.data.get('labels', {});
+        let after = request.resource.data.get('labels', {});
+        return resource.data.kind == 'detection'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['labels'])
+          && after.diff(before).affectedKeys().hasOnly([request.auth.uid])
+          && (!(request.auth.uid in after) || isAnswer(after[request.auth.uid]));
+      }
+
+      function isAnswer(answer) {
+        return answer.keys().toSet() == ['right', 'at'].toSet()
+          && answer.right is bool
+          && answer.at == request.time;
       }
 
       // Daily counts left behind when detailed records are deleted. Written by the server only.
@@ -74,9 +92,10 @@ service cloud.firestore {
       match /held/{id} {
         allow create: if isUser(uid)
           && request.resource.data.createdAt == request.time
+          && !('labels' in request.resource.data)
           && requestState(uid, request.resource.data.request) != true;
         allow read: if isPartnerOf(uid) && requestState(uid, resource.data.request) == false;
-        allow update: if isPartnerOf(uid) && marksFine() && requestState(uid, resource.data.request) == false;
+        allow update: if isPartnerOf(uid) && (marksFine() || answersFlag()) && requestState(uid, resource.data.request) == false;
       }
 
       // true approved, false declined or withdrawn, null waiting. A missing request allows nothing.

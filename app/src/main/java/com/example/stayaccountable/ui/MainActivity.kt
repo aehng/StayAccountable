@@ -206,6 +206,7 @@ class MainActivity : PartnerScreen() {
                 row("${data.name} · ${flagWhat(event)} in ${inApp(event)}", "${dayName(event.at)} ${clock(event.at)}$where", tag) {
                     openPerson(data, flag = event.id)
                 }
+                feedback(data, event)
             }
             if (fresh.isNotEmpty()) button("Mark all caught up", Kind.QUIET, 4) { looked.caughtUp(watching); render() }
         }

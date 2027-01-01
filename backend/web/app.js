@@ -5,13 +5,14 @@ import {
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import {
   getFirestore, connectFirestoreEmulator, doc, collection, query, where, orderBy, limit, getDoc, setDoc, updateDoc,
-  deleteDoc, onSnapshot, serverTimestamp, runTransaction,
+  deleteDoc, onSnapshot, serverTimestamp, runTransaction, deleteField, FieldPath,
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { getMessaging, getToken, isSupported } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-messaging.js';
 import { installGuide } from './install.js';
 import { appTotals, breaks, week } from './timeline.js';
 import { PRESETS, VISITS, arithmetic, context as contextName, presetOf, roles, rule, why } from './formula.js';
 import { sessions, shotsOf } from './day.js';
+import { FEEDBACK, answerOf, pressed } from './feedback.js';
 import { rejudge } from './rejudge.js';
 import { BUTTON, CARD, FIELD, PICTURE, PLAIN, sketchOf, spotOf } from './sketch.js';
 
@@ -54,6 +55,21 @@ const row = (title, sub, { tag, onclick, key } = {}) => h(
 const choices = (labels, selected, pick) => h('div', { class: 'choices' },
   labels.map((label, i) => h('button', { type: 'button', 'aria-pressed': String(i === selected), onclick: () => pick(i) }, label)));
 const input = (props) => h('input', props);
+// Right or wrong on one flag, saved on the flag itself. Nothing at all while the feature is off.
+function feedback(data, event) {
+  if (!FEEDBACK) return null;
+  const me = auth.currentUser.uid;
+  const now = answerOf(event, me);
+  const answer = (right) => {
+    const next = pressed(now, right);
+    attempt(updateDoc(doc(db, 'users', data.uid, event.held ? 'held' : 'events', event.id),
+      new FieldPath('labels', me), next === null ? deleteField() : { right: next, at: serverTimestamp() }));
+  };
+  return h('div', { class: 'feedback', role: 'group', 'aria-label': 'Was this flag right?' },
+    h('span', { class: 'muted' }, 'Was this flag right?'),
+    [[true, 'Right'], [false, 'Wrong']].map(([right, label]) => h('button',
+      { type: 'button', 'aria-pressed': String(now === right), onclick: () => answer(right) }, label)));
+}
 // The app, and the website when it was a browser.
 const inApp = (e) => (e.site ? `${e.app} · ${e.site}` : e.app);
 const what = (e) => (e.context === 'picture' ? 'picture' : e.context === 'site' ? 'adult website' : e.picture ? 'words and picture' : e.items?.length > 1 ? 'words' : 'word');
@@ -288,8 +304,8 @@ function homeScreen() {
     people.length > 0 && [
       h('h2', {}, 'New since you last looked'),
       !fresh.length && muted('All caught up.'),
-      fresh.slice(0, 30).map(([data, e]) => row(`${nameOf(data)} · ${flagTitle(e)}`, `${dayName(e.at)} ${clock(e.at)}${onDevice(data, e.deviceId)}`,
-        { tag: severityTag(e.severity), onclick: go(`#/person/${data.uid}/flag/${e.id}`) })),
+      fresh.slice(0, 30).map(([data, e]) => [row(`${nameOf(data)} · ${flagTitle(e)}`, `${dayName(e.at)} ${clock(e.at)}${onDevice(data, e.deviceId)}`,
+        { tag: severityTag(e.severity), onclick: go(`#/person/${data.uid}/flag/${e.id}`) }), feedback(data, e)]),
       fresh.length > 0 && button('Mark all caught up', () => {
         for (const data of people) localStorage.setItem(`looked-${data.uid}`, String(Date.now()));
         render();
@@ -372,8 +388,8 @@ function timeline(data) {
     ...flags.map((e) => [e.at, () => {
       const context = { likely: 'context looks explicit', harmless: 'looks harmless', unclear: 'context is unclear' }[e.context];
       const tag = severityTag(e.severity);
-      return row(`${tag[1]} ${what(e)} in ${inApp(e)}`, [clock(e.at), deviceName(data, e.deviceId), context, e.fineAt && 'marked fine'].filter(Boolean).join(', '),
-        { tag, key: e.id, onclick: () => { location.hash = `#/person/${data.uid}/flag/${e.id}`; } });
+      return [row(`${tag[1]} ${what(e)} in ${inApp(e)}`, [clock(e.at), deviceName(data, e.deviceId), context, e.fineAt && 'marked fine'].filter(Boolean).join(', '),
+        { tag, key: e.id, onclick: () => { location.hash = `#/person/${data.uid}/flag/${e.id}`; } }), feedback(data, e)];
     }]),
     ...gaps.map((gap) => [gap.start, () => {
       const span = gap.end == null ? `${clock(gap.start)}, still going`
@@ -619,6 +635,7 @@ function flagScreen(data, id) {
 
   const preview = h('div', { class: 'group' });
   const found = h('div', { class: 'group' });
+  const rate = FEEDBACK ? h('div', { class: 'group' }) : null;
   const fine = h('div', { class: 'group' });
   const about = h('div', { class: 'group' });
   const marks = shots.map((s, i) => h('i', { class: `mark ${severityTag(s.severity)[0]}`, style: `left:${shots.length > 1 ? (i / (shots.length - 1)) * 100 : 50}%` }));
@@ -669,6 +686,7 @@ function flagScreen(data, id) {
     }, shots.some((x) => x.event.site)));
     [...labels.children].find((b) => b.textContent === focused)?.focus();
     found.replaceChildren(...(open ? [wordsCard(shot)] : []));
+    rate?.replaceChildren(feedback(data, shot.event));
     about.replaceChildren(...aboutEntry(data, shot.event, open).filter(Boolean));
     const flagged = [...new Set(group.map((s) => s.event))];
     const unmarked = flagged.filter((e) => !e.fineAt);
@@ -696,6 +714,7 @@ function flagScreen(data, id) {
         count,
         h('button', { type: 'button', class: 'step', 'aria-label': 'Later screen', onclick: () => show(at + 1) }, '›'))),
     found,
+    rate,
     fine,
     about,
   ];

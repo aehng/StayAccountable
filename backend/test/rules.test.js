@@ -213,6 +213,74 @@ test('a partner can mark a flag as fine but change nothing else', async () => {
   await assertSucceeds(updateDoc(flag('pat'), { fineAt: serverTimestamp(), fineBy: 'pat' }));
 });
 
+const answer = (right) => ({ right, at: serverTimestamp() });
+
+test('a partner says a flag was right or wrong, changes it and clears it', async () => {
+  await linkPartner();
+  const flag = (uid) => doc(db(uid), 'users/sam/events/e1');
+  await assertSucceeds(setDoc(flag('sam'), event()));
+  await assertSucceeds(updateDoc(flag('pat'), { 'labels.pat': answer(true) }));
+  await assertSucceeds(updateDoc(flag('pat'), { 'labels.pat': answer(false) }));
+  await assertSucceeds(getDoc(flag('sam')));
+  await assertSucceeds(updateDoc(flag('pat'), { 'labels.pat': deleteField() }));
+  // Marking a flag fine still works once it has been answered.
+  await assertSucceeds(updateDoc(flag('pat'), { 'labels.pat': answer(true) }));
+  await assertSucceeds(updateDoc(flag('pat'), { fineAt: serverTimestamp(), fineBy: 'pat' }));
+});
+
+test('an answer is a yes or no and a server time, on a flag, with nothing else', async () => {
+  await linkPartner();
+  const flag = (uid) => doc(db(uid), 'users/sam/events/e1');
+  await assertSucceeds(setDoc(flag('sam'), event()));
+  await assertFails(updateDoc(flag('pat'), { 'labels.pat': answer('yes') }));
+  await assertFails(updateDoc(flag('pat'), { 'labels.pat': { right: true } }));
+  await assertFails(updateDoc(flag('pat'), { 'labels.pat': { right: true, at: Timestamp.fromMillis(0) } }));
+  await assertFails(updateDoc(flag('pat'), { 'labels.pat': { ...answer(true), note: 'text' } }));
+  await assertFails(updateDoc(flag('pat'), { 'labels.pat': true }));
+  await assertFails(updateDoc(flag('pat'), { labels: 'right' }));
+  await assertFails(updateDoc(flag('pat'), { 'labels.pat': answer(true), severity: 1 }));
+  await seed((s) => setDoc(doc(s, 'users/sam/events/s1'), { kind: 'status', status: 'help' }));
+  await assertFails(updateDoc(doc(db('pat'), 'users/sam/events/s1'), { 'labels.pat': answer(true) }));
+});
+
+test('nobody else can give, change or clear a partner’s answer', async () => {
+  await linkPartner();
+  await seed((s) => setDoc(doc(s, 'users/sam/partners/lee'), { email: 'lee@example.com' }));
+  const flag = (uid) => doc(db(uid), 'users/sam/events/e1');
+  await assertSucceeds(setDoc(flag('sam'), event()));
+  // The monitored person: not as their own, not as the partner's, not by recording it with the flag.
+  await assertFails(updateDoc(flag('sam'), { 'labels.sam': answer(true) }));
+  await assertFails(updateDoc(flag('sam'), { 'labels.pat': answer(true) }));
+  await assertFails(setDoc(doc(db('sam'), 'users/sam/events/e2'), { ...event(), labels: { pat: answer(true) } }));
+  await assertSucceeds(updateDoc(flag('pat'), { 'labels.pat': answer(false) }));
+  await assertFails(updateDoc(flag('sam'), { 'labels.pat': answer(true) }));
+  await assertFails(updateDoc(flag('sam'), { 'labels.pat': deleteField() }));
+  await assertFails(updateDoc(flag('sam'), { labels: deleteField() }));
+  await assertFails(deleteDoc(flag('sam')));
+  await assertFails(setDoc(flag('sam'), event()));
+  // Another partner has their own answer only.
+  await assertFails(updateDoc(flag('lee'), { 'labels.pat': answer(true) }));
+  await assertFails(updateDoc(flag('lee'), { labels: { lee: answer(true) } }));
+  await assertFails(updateDoc(flag('lee'), { labels: deleteField() }));
+  await assertSucceeds(updateDoc(flag('lee'), { 'labels.lee': answer(true) }));
+  await assertFails(updateDoc(flag('eve'), { 'labels.eve': answer(true) }));
+  // A removed partner loses this with everything else.
+  await assertSucceeds(updateDoc(doc(db('sam'), 'users/sam/partners/pat'), { removedAt: serverTimestamp() }));
+  await assertFails(updateDoc(flag('pat'), { 'labels.pat': answer(true) }));
+  await assertFails(getDoc(flag('pat')));
+});
+
+test('a held flag can be answered only once it is shown', async () => {
+  await linkPartner();
+  await assertSucceeds(setDoc(allowed('sam'), request()));
+  await assertFails(setDoc(heldDoc('sam'), { ...held(), labels: { pat: answer(true) } }));
+  await assertSucceeds(setDoc(heldDoc('sam'), held()));
+  await assertFails(updateDoc(heldDoc('pat'), { 'labels.pat': answer(true) }));
+  await assertSucceeds(updateDoc(allowed('pat'), decision(false)));
+  await assertSucceeds(updateDoc(heldDoc('pat'), { 'labels.pat': answer(true) }));
+  await assertFails(updateDoc(heldDoc('sam'), { 'labels.pat': deleteField() }));
+});
+
 test('partners mark when they looked and read the counts; plans are out of reach', async () => {
   await linkPartner();
   const link = (uid) => doc(db(uid), 'users/sam/partners/pat');

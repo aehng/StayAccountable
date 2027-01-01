@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.addCallback
+import com.example.stayaccountable.BuildConfig
 import com.example.stayaccountable.R
 import com.example.stayaccountable.data.ALERT_DEFAULTS
 import com.example.stayaccountable.data.Event
@@ -285,6 +286,7 @@ class PersonActivity : PartnerScreen() {
         ).joinToString(", ")
         val what = flagWhat(event)
         rows[event.id] = row("${tag.label} $what in ${inApp(event)}", context, tag) { flagId = event.id; open(FLAG_PAGE) }
+        feedback(data, event)
     }
 
     private fun LinearLayout.gapRow(gap: Break) {
@@ -345,6 +347,7 @@ class PersonActivity : PartnerScreen() {
         var later: View? = null
         val bar = if (screens.size > 1) card() else null
         val found = group()
+        val rate = if (BuildConfig.FLAG_FEEDBACK) group() else null
         val fine = group()
         val about = group()
 
@@ -367,6 +370,10 @@ class PersonActivity : PartnerScreen() {
             preview.screenCard(shot, open, screens.any { it.event.site.isNotEmpty() }) { if (open) opened.remove(key) else opened.add(key); show(at) }
             found.removeAllViews()
             if (open) found.wordsCard(shot)
+            rate?.run {
+                removeAllViews()
+                feedback(data, shot.event)
+            }
             fine.removeAllViews()
             fine.fineButton(session)
             about.removeAllViews()

@@ -69,6 +69,14 @@ Flags carry `visit`, a random ID shared by screens of one visit, and the worker 
 `users/{uid}/stats/{day}`: `high`, `medium`, `low`, `breaks`, `breakMinutes`, `appMinutes`, in UTC days, written by the worker as it deletes records (`worker/src/retention.js`). `partners/{partnerUid}.seenAt` drives it. `plans/{uid}.keepHistory` (set in the Firebase console) keeps everything.
 `users/{uid}/usage`: `app`, `from`, `to`. A long stretch is written every 10 minutes.
 
+## Right or wrong on a flag (off by default)
+A partner can answer each flag, change the answer or clear it. It is stored on the event (or held) document as `labels.{partnerUid}`: `right` and `at`. Whoever can read the flag can read it; only that partner writes it. It goes when the flag is deleted. Nothing else uses it yet. The Windows app lists no flags, so it has nothing to turn on.
+
+To turn it on:
+1. Deploy the database rules (`npx firebase deploy --only firestore`). Without them the answers are refused.
+2. Web: set `FEEDBACK = true` in `backend/web/feedback.js` (one test expects `false`), then deploy hosting.
+3. Phone: build with `-PflagFeedback=true`.
+
 ## Events a timeline can read
 `users/{uid}/events` with `kind: status`. Monitoring is down from `access_lost`, `service_stopped`, `notifications_off` or `signed_out` until the next `monitoring`. `force_stopped`, `interrupted`, `phone_off` and `reinstalled` are recorded afterwards and carry `from` (start) and `at` (end). The worker writes `no_check_in` and `checking_in`, both with `from` = the last check-in.
 
