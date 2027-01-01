@@ -64,7 +64,7 @@ public class ContextTests
     [Fact]
     public void FindsAndCleans()
     {
-        Assert.Equal("Sex: male female", Around("Sex:\n male   female"));
+        Assert.Equal("Sex: tape inside", Around("Sex:\n tape   inside"));
         Assert.Equal("buy a sex toy now", Around("buy a sex toy now", "sex toy"));
         Assert.Equal("watch p0rn here", Around("watch p0rn here", "porn"));
         Assert.Null(Around("nothing to see"));

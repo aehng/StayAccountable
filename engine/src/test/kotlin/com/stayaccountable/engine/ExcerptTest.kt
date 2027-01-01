@@ -16,7 +16,7 @@ class ExcerptTest {
         )
     }
 
-    @Test fun `short text is kept whole on one line`() = assertEquals("Sex: male female", around("Sex:\n male   female"))
+    @Test fun `short text is kept whole on one line`() = assertEquals("Sex: tape inside", around("Sex:\n tape   inside"))
 
     @Test fun `finds a phrase and a disguised word`() {
         assertEquals("buy a sex toy now", around("buy a sex toy now", "sex toy"))
