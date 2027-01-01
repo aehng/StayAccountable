@@ -73,4 +73,19 @@ object ImageCheck {
         score >= SURE -> 9
         else -> 5
     }
+
+    private const val SMALLEST_PART = 200
+    private const val MOST_PARTS = 6
+    private const val PART_CONFIRMED = 0.85f
+
+    /** The pictures on a screen worth a look of their own: clipped to the screen, big enough, the largest first. */
+    fun parts(pictures: List<Box>, width: Int, height: Int): List<Box> = pictures
+        .map { Box(maxOf(0, it.left), maxOf(0, it.top), minOf(width, it.right), minOf(height, it.bottom)) }
+        .filter { it.right - it.left >= SMALLEST_PART && it.bottom - it.top >= SMALLEST_PART }
+        .distinct().sortedByDescending { (it.right - it.left).toLong() * (it.bottom - it.top) }.take(MOST_PARTS)
+
+    /** What one picture on a screen adds: only a sure result, and it needs the second model to be surer than for
+     * the whole screen. Null adds nothing. */
+    fun part(first: Float, second: Float?): Float? =
+        if (suspicious(first) && second != null && second >= PART_CONFIRMED) maxOf(first, SURE) else null
 }

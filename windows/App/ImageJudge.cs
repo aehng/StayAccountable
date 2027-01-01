@@ -33,12 +33,20 @@ public sealed class ImageJudge(string folder) : IDisposable
     }
 
     /// <summary>How explicit the picture is, as <see cref="ImageCheck.Agreed"/> puts the two answers together, or null when the models cannot run.</summary>
-    public float? Score(Bitmap picture)
+    public float? Score(Bitmap picture, IReadOnlyList<Box>? pictures = null)
     {
         try
         {
             var found = first.Highest(picture);
-            return ImageCheck.Agreed(found, ImageCheck.Suspicious(found) ? second.Highest(picture) : null);
+            var score = ImageCheck.Agreed(found, ImageCheck.Suspicious(found) ? second.Highest(picture) : null);
+            foreach (var box in ImageCheck.Parts(pictures ?? [], picture.Width, picture.Height))
+            {
+                var area = new Rectangle(box.Left, box.Top, box.Right - box.Left, box.Bottom - box.Top);
+                var part = first.Explicit(picture, area);
+                if (ImageCheck.Part(part, ImageCheck.Suspicious(part) ? second.Explicit(picture, area) : null) is { } sure)
+                    score = Math.Max(score, sure);
+            }
+            return score;
         }
         catch (Exception e) when (e is OnnxRuntimeException or IOException or DllNotFoundException or TypeInitializationException
                                       or OutOfMemoryException or ExternalException or ArgumentException)
@@ -65,18 +73,18 @@ public sealed class ImageJudge(string folder) : IDisposable
         private InferenceSession? session;
 
         /// <summary>The highest explicit score over the picture's squares.</summary>
-        public float Highest(Bitmap picture) => ImageCheck.Squares(picture.Width, picture.Height).Max(square => Explicit(picture, square));
+        public float Highest(Bitmap picture) => ImageCheck.Squares(picture.Width, picture.Height)
+            .Max(square => Explicit(picture, new Rectangle(square.X, square.Y, square.Side, square.Side)));
 
-        private float Explicit(Bitmap picture, Square square)
+        public float Explicit(Bitmap picture, Rectangle area)
         {
             using var options = Judge.Options();
             session ??= new InferenceSession(file, options);
-            var side = square.Side;
-            var part = Resize(picture, new Rectangle(square.X, square.Y, side, side), side, side);
+            var part = Resize(picture, area, area.Width, area.Height);
             try
             {
                 // Halved in steps: one large shrink would skip most of the pixels.
-                while (part.Width >= size * 2)
+                while (Math.Min(part.Width, part.Height) >= size * 2)
                 {
                     var half = Resize(part, new Rectangle(0, 0, part.Width, part.Height), part.Width / 2, part.Height / 2);
                     part.Dispose();

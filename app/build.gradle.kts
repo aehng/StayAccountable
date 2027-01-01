@@ -22,6 +22,8 @@ android {
 
         // -PfirebaseEmulator=true points the app at local emulators (reach them with `adb reverse`).
         buildConfigField("boolean", "USE_EMULATOR", (providers.gradleProperty("firebaseEmulator").orNull == "true").toString())
+        // Also check each picture on the screen by itself. Off unless asked for, while its cost is weighed.
+        buildConfigField("boolean", "EACH_PICTURE", (providers.gradleProperty("eachPicture").orNull == "true").toString())
     }
 
     buildFeatures { buildConfig = true }

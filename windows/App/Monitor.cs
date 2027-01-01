@@ -87,6 +87,9 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private int lastPicture;
 
 
+    /// <summary>Also check each picture on the screen by itself. Off unless asked for, while its cost is weighed.</summary>
+    public bool EachPicture { get; set; } = Environment.GetEnvironmentVariable("STAYACCOUNTABLE_EACH_PICTURE") == "1";
+
     public string State => "ok";
 
     /// <summary>Why the checks that need a model cannot run on this computer, or null if they can.</summary>
@@ -216,7 +219,8 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         if (print == lastPicture && Idle() > Away) return;
         lastPicture = print;
         // Anything the most sensitive level would flag is saved, so that changing level can re-judge it.
-        if (imageJudge.Score(picture) is not { } seen || ImageCheck.Severity(seen, Sensitivity.High) == null) return;
+        var pictures = EachPicture ? ScreenReader.Pictures(window) : null;
+        if (imageJudge.Score(picture, pictures) is not { } seen || ImageCheck.Severity(seen, Sensitivity.High) == null) return;
         // A faint match counts only when the screen's own words back it up.
         var texts = shown.Pieces.Select(piece => piece.Text).ToList();
         var words = Excerpt.Readable(matcher, matcher.Count(shown.Text).Keys, texts).ToList();

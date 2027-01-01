@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import com.stayaccountable.engine.Box
 import com.stayaccountable.engine.ImageCheck
 import java.nio.FloatBuffer
 import java.nio.channels.FileChannel
@@ -23,9 +24,15 @@ class ImageJudge(private val context: Context) {
     private val second = Model("image-second.onnx", 384, 0)
 
     /** How explicit the screen is, as [ImageCheck.agreed] puts the two answers together, or null when the models cannot run. */
-    fun score(screen: Bitmap): Float? = try {
+    fun score(screen: Bitmap, pictures: List<Box> = emptyList()): Float? = try {
         val found = first.highest(screen)
-        ImageCheck.agreed(found, if (ImageCheck.suspicious(found)) second.highest(screen) else null)
+        var score = ImageCheck.agreed(found, if (ImageCheck.suspicious(found)) second.highest(screen) else null)
+        for (box in ImageCheck.parts(pictures, screen.width, screen.height)) {
+            val part = first.of(screen, box.left, box.top, box.right - box.left, box.bottom - box.top)
+            val again = if (ImageCheck.suspicious(part)) second.of(screen, box.left, box.top, box.right - box.left, box.bottom - box.top) else null
+            ImageCheck.part(part, again)?.let { score = maxOf(score, it) }
+        }
+        score
     } catch (e: Exception) {
         Log.w(TAG, "Could not check the picture", e)
         null
@@ -47,11 +54,14 @@ class ImageJudge(private val context: Context) {
         private var session: OrtSession? = null
 
         /** The highest explicit score over the screen's squares. */
-        fun highest(screen: Bitmap): Float = ImageCheck.squares(screen.width, screen.height).maxOf { square ->
-            var part = Bitmap.createBitmap(screen, square.x, square.y, square.side, square.side)
+        fun highest(screen: Bitmap): Float = ImageCheck.squares(screen.width, screen.height)
+            .maxOf { of(screen, it.x, it.y, it.side, it.side) }
+
+        fun of(screen: Bitmap, x: Int, y: Int, width: Int, height: Int): Float {
+            var part = Bitmap.createBitmap(screen, x, y, width, height)
             // Halved in steps: one large shrink would skip most of the pixels.
-            while (part.width >= size * 2) part = Bitmap.createScaledBitmap(part, part.width / 2, part.height / 2, true)
-            ask(Bitmap.createScaledBitmap(part, size, size, true))
+            while (minOf(part.width, part.height) >= size * 2) part = Bitmap.createScaledBitmap(part, part.width / 2, part.height / 2, true)
+            return ask(Bitmap.createScaledBitmap(part, size, size, true))
         }
 
         fun close() {

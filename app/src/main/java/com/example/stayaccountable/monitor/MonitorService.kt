@@ -21,6 +21,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.stayaccountable.App
+import com.example.stayaccountable.BuildConfig
 import com.example.stayaccountable.R
 import com.example.stayaccountable.data.Repo
 import com.example.stayaccountable.ui.MainActivity
@@ -234,7 +235,9 @@ class MonitorService : AccessibilityService() {
         if (app == packageName || app == SYSTEM_UI) return
         if (Health.watchOnly(this) || skips.skipsApp(app) || onSkippedSite(app, root)) return
         reader.look { picture ->
-            val seen = imageJudge.score(picture) ?: return@look
+            val pictures = ArrayList<Box>()
+            if (BuildConfig.EACH_PICTURE) rootInActiveWindow?.let { pictureBoxes(it, pictures, intArrayOf(MAX_NODES)) }
+            val seen = imageJudge.score(picture, pictures) ?: return@look
             // Anything the most sensitive level would flag is saved, so that changing level can re-judge it.
             if (ImageCheck.severity(seen, Sensitivity.HIGH) == null) return@look
             // A faint match counts only when the screen's own words back it up.
@@ -505,6 +508,14 @@ class MonitorService : AccessibilityService() {
         // A label that only repeats the text would count every word twice.
         node.contentDescription?.toString()?.let { if (it != node.text?.toString()) out.add(Seen(it, path, node.isEditable, box)) }
         for (i in 0 until node.childCount) node.getChild(i)?.let { collect(it, path, out, budget, boxes) }
+    }
+
+    private fun pictureBoxes(node: AccessibilityNodeInfo, out: MutableList<Box>, budget: IntArray) {
+        if (budget[0]-- <= 0 || !node.isVisibleToUser) return
+        if (node.className?.toString()?.let { it.endsWith("Image") || it.endsWith("ImageView") } == true) {
+            out.add(box(Rect().also(node::getBoundsInScreen)))
+        }
+        for (i in 0 until node.childCount) node.getChild(i)?.let { pictureBoxes(it, out, budget) }
     }
 
     private fun appLabel(app: String): String = runCatching {

@@ -56,4 +56,18 @@ public static class ImageCheck
         var from = level switch { Sensitivity.Medium => 0.3f, Sensitivity.Low => 0.9f, _ => 0.2f };
         return score < from || (score < Sure && !supported) ? null : score >= Sure ? 9 : 5;
     }
+
+    private const int SmallestPart = 200, MostParts = 6;
+    private const float PartConfirmed = 0.85f;
+
+    /// <summary>The pictures on a screen worth a look of their own: clipped to the screen, big enough, the largest first.</summary>
+    public static List<Box> Parts(IEnumerable<Box> pictures, int width, int height) => pictures
+        .Select(b => new Box(Math.Max(0, b.Left), Math.Max(0, b.Top), Math.Min(width, b.Right), Math.Min(height, b.Bottom)))
+        .Where(b => b.Right - b.Left >= SmallestPart && b.Bottom - b.Top >= SmallestPart)
+        .Distinct().OrderByDescending(b => (long)(b.Right - b.Left) * (b.Bottom - b.Top)).Take(MostParts).ToList();
+
+    /// <summary>What one picture on a screen adds: only a sure result, and it needs the second model to be surer
+    /// than for the whole screen. Null adds nothing.</summary>
+    public static float? Part(float first, float? second) =>
+        Suspicious(first) && second >= PartConfirmed ? Math.Max(first, Sure) : null;
 }
