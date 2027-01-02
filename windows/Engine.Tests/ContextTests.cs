@@ -33,6 +33,8 @@ public class ContextTests
     [InlineData("www.pornhub.com", true)]
     [InlineData("de.pornhub.com", true)]
     [InlineData("anything.xxx", true)]
+    [InlineData("www.womanizer.com", true)]
+    [InlineData("tenga.co", true)]
     [InlineData("google.com", false)]
     [InlineData("en.wikipedia.org", false)]
     [InlineData("plannedparenthood.org", false)]

@@ -74,7 +74,7 @@ Each entry also keeps a sketch of the screen at the first find, on Android and W
 The owner asked that High, and any alert under the default setting, be kept for what really is explicit, while extra Low flags are fine. What changed:
 - The context model answers three ways (ordinary, about sex or the body, explicit) instead of two. It was trained further on page text, public passages and written examples. Explicit has to outweigh the other two together.
 - Several mild things on one screen no longer add up to the next level: a screen scores no higher than the level of its strongest item.
-- A website on two of three public block lists is recorded as "adult website", 9. Many open on an age notice or a tame page that shows nothing else to find. The lists are stored as hashes (`spec/tools/adult-sites.py`).
+- A website on two of three public block lists is recorded as "adult website", 9. Many open on an age notice or a tame page that shows nothing else to find. The lists are stored as hashes (`spec/tools/adult-sites.py`). Sex toy makers and shops are added by name, because a sex toy page is High and many show only product names.
 - A second picture model is asked when the first is suspicious (0.5 or more), and a picture is High only when it agrees. Beside words for clothes and no strong word, a picture is Medium at most: both models can take a shop's underwear photo for more.
 - The alert settings are named Low, Medium and High (stored as `relaxed`, `balanced`, `strict`), and Low is the default: a screen scoring 9 or more. Medium takes 8, or 3 screens of 5 or more in a visit. High takes 5, or any 3 flagged screens.
 
