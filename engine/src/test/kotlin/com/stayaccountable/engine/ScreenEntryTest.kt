@@ -43,6 +43,13 @@ class ScreenEntryTest {
     }
 
     @Test
+    fun `a sex toy stays high when its context is unclear`() {
+        assertEquals(9, Severity.inContext(9, "unclear", "dildo"))
+        assertEquals(4, Severity.inContext(9, "harmless", "dildo"))
+        assertEquals(7, Severity.inContext(9, "unclear", "porn"))
+    }
+
+    @Test
     fun `a swimsuit page is medium`() {
         assertEquals(6, ScreenEntry().apply { word("swimsuit", 2); picture(5, 0.4) }.severity)
     }

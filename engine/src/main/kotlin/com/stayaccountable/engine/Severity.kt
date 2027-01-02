@@ -38,6 +38,9 @@ object Severity {
     fun isHealthPage(screen: String) =
         HEALTH_WORDS.findAll(screen).map { it.value.lowercase().removeSuffix("s") }.distinct().take(2).count() == 2
 
+    // A sex toy is High wherever it is named, so unclear context does not hold these down.
+    private val TOYS = setOf("dildo", "dildos", "vibrator", "vibrators", "sex toy", "sex toys", "butt plug", "butt plugs", "fleshlight")
+
     private val AFFECTION = setOf("kiss", "flirt", "romance")
     private val STORY = Regex("\\b(cartoons?|animated|animation|children['’]s|fairy ?tales?|puppets?|disney|pixar)\\b", RegexOption.IGNORE_CASE)
 
@@ -55,7 +58,7 @@ object Severity {
     fun inContext(severity: Int, label: String?, word: String = "", around: String = "", chosen: Boolean = false): Int = when {
         label == "likely" && word in AFFECTION && STORY.containsMatchIn(around) -> severity
         label == "likely" -> maxOf(severity, HIGH)
-        label == "unclear" -> if (chosen) severity else minOf(severity, HIGH - 1)
+        label == "unclear" -> if (chosen || word in TOYS) severity else minOf(severity, HIGH - 1)
         label != "harmless" -> severity
         severity >= HIGH -> if (chosen) MEDIUM else MEDIUM - 1
         severity >= MEDIUM -> 3

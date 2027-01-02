@@ -35,6 +35,13 @@ public class ScreenEntryDetailTests
         Assert.Equal(expected, entry.Severity);
     }
 
+    [Theory]
+    [InlineData("dildo", "unclear", 9)]
+    [InlineData("dildo", "harmless", 4)]
+    [InlineData("porn", "unclear", 7)]
+    public void ASexToyStaysHighWhenItsContextIsUnclear(string word, string label, int expected) =>
+        Assert.Equal(expected, Severity.InContext(9, label, word));
+
     [Fact]
     public void ItemsJudgedHarmlessAddNothingOnTopOfAnother() =>
         Assert.Equal(6, With(("lingerie", 6, null), ("sex", 5, "harmless"), ("breast", 3, "harmless")).Severity);

@@ -187,11 +187,14 @@ public static class Severity
 
     /** Only explicit context makes a word High; unclear holds it at Medium and harmless at Low, unless a partner chose its weight.
         The model calls a kiss in a cartoon or a children's story explicit, so there "likely" does not raise the everyday words. */
+    // A sex toy is High wherever it is named, so unclear context does not hold these down.
+    private static readonly HashSet<string> Toys = ["dildo", "dildos", "vibrator", "vibrators", "sex toy", "sex toys", "butt plug", "butt plugs", "fleshlight"];
+
     public static int InContext(int severity, string? label, string word = "", string around = "", bool chosen = false) => label switch
     {
         "likely" when Affection.Contains(word) && Story.IsMatch(around) => severity,
         "likely" => Math.Max(severity, 8),
-        "unclear" => chosen ? severity : Math.Min(severity, 7),
+        "unclear" => chosen || Toys.Contains(word) ? severity : Math.Min(severity, 7),
         "harmless" => severity >= 8 ? (chosen ? 5 : 4) : severity >= 5 ? 3 : severity,
         _ => severity,
     };
