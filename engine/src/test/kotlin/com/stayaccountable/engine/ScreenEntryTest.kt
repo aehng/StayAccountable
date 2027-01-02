@@ -26,6 +26,23 @@ class ScreenEntryTest {
     }
 
     @Test
+    fun `a medium word and a suspicious picture together are high`() {
+        val entry = ScreenEntry().apply { word("fetish", 6); picture(5, 0.5) }
+        assertEquals(8, entry.severity)
+        val parts = listOf(Formula.Part(6, null, word = "fetish"), Formula.Part(5, "picture", word = "picture"))
+        assertEquals(8, Formula.score(parts))
+        assertEquals("6 + 5÷2 = 8.5, raised to 8 because the words and the picture agree", Formula.arithmetic(parts))
+    }
+
+    @Test
+    fun `health words, clothes and harmless words do not make a picture high`() {
+        assertEquals(7, ScreenEntry().apply { word("vibrator", 6); picture(5, 0.5) }.severity)
+        assertEquals(7, ScreenEntry().apply { word("lingerie", 6); picture(5, 0.5) }.severity)
+        assertEquals(6, ScreenEntry().apply { word("fetish", 6, "harmless") }.severity)
+        assertEquals(6, ScreenEntry().apply { word("fetish", 6); picture(5, 0.5, quiet = true) }.severity)
+    }
+
+    @Test
     fun `a swimsuit page is medium`() {
         assertEquals(6, ScreenEntry().apply { word("swimsuit", 2); picture(5, 0.4) }.severity)
     }

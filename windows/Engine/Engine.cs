@@ -166,6 +166,10 @@ public static class Severity
 
     public static bool IsClinical(string word) => Clinical.Contains(word);
 
+    /** Whether a medium word beside a suspicious picture is enough for High. Not health words, clothes or affection. */
+    public static bool BacksPicture(string word) => word.Length > 0 && word != ScreenEntry.PictureWord
+        && !Clinical.Contains(word) && !Affection.Contains(word) && !ImageCheck.Worn.Contains(word);
+
     /** Two different health words on a screen. One alone turns up in too much other writing. */
     public static bool IsHealthPage(string screen) =>
         HealthWords.Matches(screen).Select(m => m.Value.ToLowerInvariant().TrimEnd('s')).Distinct().Take(2).Count() == 2;
@@ -207,6 +211,7 @@ public record Shot(long At, string Sketch, List<string> Words);
 /// second and a quarter of the third, up to the top of the strongest item's level. A repeat adds nothing, and neither does an item judged
 /// harmless unless it is the strongest thing there. A screen of health or anatomy writing is held at Medium:
 /// the words it uses plainly count 7 at most, and so does the screen, unless something else there counts 5 or more.
+/// Words and picture are scored together: a medium word beside a suspicious picture is High, which neither is alone.
 /// </summary>
 public class ScreenEntry
 {
@@ -306,7 +311,11 @@ public class ScreenEntry
             if (ranked.Count == 0) return 0;
             var more = ranked.Skip(1).Where(i => i.Context != "harmless").ToList();
             var quarters = ranked[0].Severity * 4 + (more.Count > 0 ? more[0].Severity * 2 : 0) + (more.Count > 1 ? more[1].Severity : 0);
-            return Math.Min(quarters / 4, Engine.Severity.Ceiling(ranked[0].Severity));
+            var score = Math.Min(quarters / 4, Engine.Severity.Ceiling(ranked[0].Severity));
+            var together = score is >= 5 and <= 7
+                && ranked.Any(i => i.Word == PictureWord && !i.Quiet && i.Severity >= 5)
+                && ranked.Any(i => i.Severity is >= 5 and <= 7 && i.Context != "harmless" && Engine.Severity.BacksPicture(i.Word));
+            return together ? 8 : score;
         }
     }
 }

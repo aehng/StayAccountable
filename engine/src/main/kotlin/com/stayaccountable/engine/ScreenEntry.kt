@@ -7,6 +7,9 @@ package com.stayaccountable.engine
  *
  * A screen of health or anatomy writing is held at Medium: the words it uses plainly count 7 at most, and so
  * does the screen, unless something else there counts 5 or more (another word, or a picture).
+ *
+ * Words and picture are scored together: a medium word ([Severity.backsPicture]) on a screen whose picture was
+ * also suspicious is High, which neither is alone.
  */
 class ScreenEntry {
     private class Item(val word: String, val severity: Int, val listed: Int, var count: Int, val detail: Map<String, Any>) {
@@ -88,7 +91,10 @@ class ScreenEntry {
             val top = counted.firstOrNull() ?: return 0
             val more = counted.drop(1).filterNot { it.harmless }
             val quarters = top.counts * 4 + (more.getOrNull(0)?.counts ?: 0) * 2 + (more.getOrNull(1)?.counts ?: 0)
-            return minOf(quarters / 4, Severity.ceiling(top.counts))
+            val score = minOf(quarters / 4, Severity.ceiling(top.counts))
+            val together = score in 5..7 && counted.any { it.picture && !it.quiet && it.counts >= 5 } &&
+                counted.any { it.counts in 5..7 && !it.harmless && Severity.backsPicture(it.word) }
+            return if (together) 8 else score
         }
 
     /** Mild words alone, and medium ones the model judged harmless, are not worth a record. */

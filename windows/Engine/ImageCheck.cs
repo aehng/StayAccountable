@@ -12,7 +12,7 @@ public enum Sensitivity { High, Medium, Low }
 public static class ImageCheck
 {
     private const float Sure = 0.9f, SuspiciousFrom = 0.5f, Confirmed = 0.7f;
-    private static readonly HashSet<string> Worn = new() { "swimsuit", "bikini", "beachwear", "lingerie", "underwear", "panties", "bra" };
+    internal static readonly HashSet<string> Worn = new() { "swimsuit", "bikini", "beachwear", "lingerie", "underwear", "panties", "bra" };
     private static readonly HashSet<string> Affection = new() { "kiss", "flirt", "romance" };
 
     /// <summary>Whether the listed words on a screen back up a faint picture. Everyday affection words do not.</summary>

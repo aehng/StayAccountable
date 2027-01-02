@@ -23,6 +23,18 @@ public class ScreenEntryDetailTests
         Assert.Null(With(("lingerie", 6, null)).Screens);
     }
 
+    [Theory]
+    [InlineData("fetish", null, false, 8)]
+    [InlineData("vibrator", null, false, 7)]
+    [InlineData("lingerie", null, false, 7)]
+    [InlineData("fetish", null, true, 6)]
+    public void AMediumWordAndASuspiciousPictureTogetherAreHigh(string word, string? context, bool quiet, int expected)
+    {
+        var entry = With((word, 6, context));
+        entry.Picture(5, 0.5, quiet);
+        Assert.Equal(expected, entry.Severity);
+    }
+
     [Fact]
     public void ItemsJudgedHarmlessAddNothingOnTopOfAnother() =>
         Assert.Equal(6, With(("lingerie", 6, null), ("sex", 5, "harmless"), ("breast", 3, "harmless")).Severity);

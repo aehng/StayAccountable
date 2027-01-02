@@ -3,7 +3,7 @@ package com.stayaccountable.engine
 /** Puts a screen's score, and why a partner was or was not alerted, into words. The web has the same. */
 object Formula {
     /** One item as recorded: the level it counted at, and the context model's label if there was one. */
-    data class Part(val severity: Int, val context: String?, val health: Boolean = false)
+    data class Part(val severity: Int, val context: String?, val health: Boolean = false, val word: String = "")
 
     val PRESETS = listOf("relaxed" to "Low", "balanced" to "Medium", "strict" to "High", "off" to "Off")
 
@@ -30,6 +30,7 @@ object Formula {
         val terms = added.mapIndexed { i, part -> "${part.severity}${listOf("", "÷2", "÷4")[i]}" }.joinToString(" + ")
         val total = "${quarters / 4}${listOf("", ".25", ".5", ".75")[quarters % 4]}"
         val end = when {
+            together(parts) -> ", raised to 8 because the words and the picture agree"
             ranked.any { it.health } && quarters > Severity.HEALTH_CAP * 4 -> ", held at 7 on a health or anatomy page"
             quarters > 40 -> ", capped at 10"
             quarters > Severity.ceiling(ranked[0].severity) * 4 -> ranked[0].severity.let {
@@ -41,7 +42,14 @@ object Formula {
         return if (added.size == 1) terms else "$terms = $total$end"
     }
 
-    fun score(parts: List<Part>): Int {
+    /** A medium word and a suspicious picture on a screen that would otherwise be Medium. As [ScreenEntry]. */
+    private fun together(parts: List<Part>) = plain(parts) in 5..7 &&
+        parts.any { it.context == "picture" && it.severity >= 5 } &&
+        parts.any { it.severity in 5..7 && it.context != "harmless" && Severity.backsPicture(it.word) }
+
+    fun score(parts: List<Part>): Int = if (together(parts)) 8 else plain(parts)
+
+    private fun plain(parts: List<Part>): Int {
         val ranked = parts.sortedByDescending { it.severity }
         if (ranked.isEmpty()) return 0
         val added = listOf(ranked[0]) + ranked.drop(1).filterNot { it.context == "harmless" }.take(2)

@@ -26,6 +26,19 @@ export function roles(parts) {
 /** The most a screen can score when this is the strongest thing on it: the top of its level. As engine/Severity.kt. */
 const ceiling = (strongest) => (strongest >= 8 ? 10 : strongest >= 5 ? 7 : 4);
 
+// Words that do not make a suspicious picture High: health words, clothes and affection. As engine Severity.backsPicture.
+const NOT_BACKING = new Set(['picture', 'kiss', 'flirt', 'romance', 'swimsuit', 'bikini', 'beachwear', 'lingerie', 'underwear', 'panties', 'bra',
+  'breast', 'breasts', 'nipple', 'nipples', 'vagina', 'vulva', 'clitoris', 'clit', 'penis', 'testicles', 'scrotum', 'anus', 'buttocks', 'sex',
+  'intercourse', 'orgasm', 'orgasms', 'climax', 'erection', 'aroused', 'masturbation', 'masturbate', 'masturbating', 'vibrator', 'sex toys']);
+
+const plain = (parts) => (parts.length
+  ? Math.min(Math.floor(counted(strongest(parts)).reduce((sum, p, i) => sum + p.severity * (4 >> i), 0) / 4), parts.some((p) => p.health) ? 7 : ceiling(strongest(parts)[0].severity)) : 0);
+
+/** A medium word and a suspicious picture on a screen that would otherwise be Medium. */
+const together = (parts) => plain(parts) >= 5 && plain(parts) <= 7
+  && parts.some((p) => p.context === 'picture' && p.severity >= 5)
+  && parts.some((p) => p.severity >= 5 && p.severity <= 7 && p.context !== 'harmless' && p.word && !NOT_BACKING.has(p.word));
+
 export function arithmetic(parts) {
   if (!parts.length) return '';
   const added = counted(strongest(parts));
@@ -35,13 +48,12 @@ export function arithmetic(parts) {
   if (added.length === 1) return terms;
   const whole = Math.floor(quarters / 4);
   const held = parts.some((p) => p.health);
-  const end = held && quarters > 28 ? ', held at 7 on a health or anatomy page' : quarters > 40 ? ', capped at 10'
+  const end = together(parts) ? ', raised to 8 because the words and the picture agree' : held && quarters > 28 ? ', held at 7 on a health or anatomy page' : quarters > 40 ? ', capped at 10'
     : quarters > ceiling(top) * 4 ? `, held at ${ceiling(top)} because nothing here is ${top < 5 ? 'Medium' : 'High'} by itself` : quarters % 4 ? `, rounded down to ${whole}` : '';
   return `${terms} = ${quarters / 4}${end}`;
 }
 
-export const score = (parts) => (parts.length
-  ? Math.min(Math.floor(counted(strongest(parts)).reduce((sum, p, i) => sum + p.severity * (4 >> i), 0) / 4), parts.some((p) => p.health) ? 7 : ceiling(strongest(parts)[0].severity)) : 0);
+export const score = (parts) => (together(parts) ? 8 : plain(parts));
 
 export const context = (label) => ({
   likely: 'context looks explicit', harmless: 'context looks harmless', unclear: 'context is unclear', picture: 'picture check', site: 'known adult website',

@@ -30,6 +30,10 @@ object Severity {
 
     fun isClinical(word: String) = word in CLINICAL
 
+    /** Whether a medium word beside a suspicious picture is enough for High. Not health words, clothes or affection. */
+    fun backsPicture(word: String) =
+        word.isNotEmpty() && word != "picture" && word !in CLINICAL && word !in AFFECTION && word !in ImageCheck.WORN
+
     /** Two different health words on a screen. One alone turns up in too much other writing. */
     fun isHealthPage(screen: String) =
         HEALTH_WORDS.findAll(screen).map { it.value.lowercase().removeSuffix("s") }.distinct().take(2).count() == 2
