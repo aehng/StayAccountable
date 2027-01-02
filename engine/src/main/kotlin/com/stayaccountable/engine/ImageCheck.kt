@@ -24,7 +24,7 @@ object ImageCheck {
     private const val SURE = 0.9f
     private const val SUSPICIOUS = 0.5f
     private const val CONFIRMED = 0.7f
-    internal val WORN = setOf("swimsuit", "bikini", "beachwear", "lingerie", "underwear", "panties", "bra")
+    internal val WORN = setOf("swimsuit", "bikini", "beachwear", "lingerie", "underwear", "panties", "bra", "bras")
     private val AFFECTION = setOf("kiss", "flirt", "romance")
 
     /** Whether the listed words on a screen back up a faint picture. Everyday affection words do not. */

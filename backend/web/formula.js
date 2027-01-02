@@ -27,7 +27,7 @@ export function roles(parts) {
 const ceiling = (strongest) => (strongest >= 8 ? 10 : strongest >= 5 ? 7 : 4);
 
 // Words that do not make a suspicious picture High: health words, clothes and affection. As engine Severity.backsPicture.
-const NOT_BACKING = new Set(['picture', 'kiss', 'flirt', 'romance', 'swimsuit', 'bikini', 'beachwear', 'lingerie', 'underwear', 'panties', 'bra',
+const NOT_BACKING = new Set(['picture', 'kiss', 'flirt', 'romance', 'swimsuit', 'bikini', 'beachwear', 'lingerie', 'underwear', 'panties', 'bra', 'bras',
   'breast', 'breasts', 'nipple', 'nipples', 'vagina', 'vulva', 'clitoris', 'clit', 'penis', 'testicles', 'scrotum', 'anus', 'buttocks', 'sex',
   'intercourse', 'orgasm', 'orgasms', 'climax', 'erection', 'aroused', 'masturbation', 'masturbate', 'masturbating', 'vibrator', 'sex toys']);
 
