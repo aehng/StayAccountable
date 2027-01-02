@@ -79,12 +79,16 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     private Matcher matcher = new(words);
     private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(10);
     private readonly Judge judge = new(AppContext.BaseDirectory);
+    private readonly AdultSites adultSites = new(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "adult-sites.bin")));
     private readonly ImageJudge imageJudge = new(AppContext.BaseDirectory);
     private readonly RepeatFilter pictureRepeats = new(windowMs: 5 * 60_000);
     private Sensitivity sensitivity = Sensitivity.High;
     private DateTime lastLook;
     private int lastPicture;
 
+
+    /// <summary>Also check each picture on the screen by itself. Off unless asked for, while its cost is weighed.</summary>
+    public bool EachPicture { get; set; } = Environment.GetEnvironmentVariable("STAYACCOUNTABLE_EACH_PICTURE") == "1";
 
     public string State => "ok";
 
@@ -133,12 +137,21 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         if (app == "LockApp" || Skips.Program(app)) return;
         var shown = ScreenReader.Look(window);
         if (shown.Private) return;
+        var first = Note(app, shown);
+        if (first || DateTime.UtcNow - lastLook >= LookEvery) Look(window, app, shown);
+    }
+
+    /// <summary>Adds the words on one screen of <paramref name="app"/> to the open entry. True when it started one.</summary>
+    public bool Note(string app, Shown shown)
+    {
         var counted = matcher.Count(shown.Text);
         // A word only in a web address path or a random code is not on the page.
         var readable = Excerpt.Readable(matcher, counted.Keys, shown.Pieces.Select(piece => piece.Text).ToList());
         var found = counted.Where(f => readable.Contains(f.Key)).ToDictionary(f => f.Key, f => f.Value);
         // Every word is noted, so that the same ones do not start another entry for a minute.
-        var fresh = found.Keys.Count(w => repeats.Allow(w.Text, app, shown.Site)) > 0;
+        var adult = (shown.Site != null && adultSites.Contains(shown.Site))
+            || AdultSites.Notice(shown.Pieces.Select(piece => piece.Text).ToList());
+        var fresh = found.Keys.Select(w => w.Text).Concat(adult ? [AdultSites.Word] : []).Count(w => repeats.Allow(w, app, shown.Site)) > 0;
         if (open is { } previous && (previous.App != app || previous.Site != shown.Site)) Record();
         // Words are placed on the sketch only when it is first drawn; later the window may have scrolled.
         var first = open == null && fresh;
@@ -153,6 +166,8 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
             var other = !first && shown.Sketch != null && shown.Sketch != current.Entry.Sketch
                 && found.Keys.Any(w => !current.Entry.Has(w.Text));
             var added = new List<string>();
+            if (adult && !current.Entry.Has(AdultSites.Word))
+                current.Entry.Add(AdultSites.Word, AdultSites.Severity, 1, context: AdultSites.Context, listed: AdultSites.Severity);
             foreach (var (word, times) in found)
             {
                 if (current.Entry.Has(word.Text)) current.Entry.Seen(word.Text, times);
@@ -164,7 +179,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
             }
             if (other) current.Entry.Screen(Now(), shown.Sketch!, added);
         }
-        if (first || DateTime.UtcNow - lastLook >= LookEvery) Look(window, app, shown);
+        return first;
     }
 
     private ScreenEntry Start(string app, Shown shown)
@@ -184,11 +199,12 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         {
             if (Excerpt.Around(matcher, word.Text, piece.Text) is not { } excerpt) continue;
             var judged = judge.Of(excerpt);
-            entry.Add(word.Text, Severity.InContext(word.Severity, judged?.Label, word.Text, excerpt), times, spot, excerpt,
+            var level = Severity.OnSite(Severity.InContext(word.Severity, judged?.Label, word.Text, excerpt, word.Chosen), shown.Site, word.Chosen);
+            entry.Add(word.Text, level, times, spot, excerpt,
                 Trail.Of(piece.Path, piece.Editable), judged?.Label, judged?.Score, word.Severity, health);
             return;
         }
-        entry.Add(word.Text, word.Severity, times, spot, listed: word.Severity, health: health);
+        entry.Add(word.Text, Severity.OnSite(word.Severity, shown.Site, word.Chosen), times, spot, listed: word.Severity, health: health);
     }
 
     /// <summary>Checks a picture of the window for explicit images. The picture is dropped as soon as it is scored.</summary>
@@ -203,10 +219,13 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
         if (print == lastPicture && Idle() > Away) return;
         lastPicture = print;
         // Anything the most sensitive level would flag is saved, so that changing level can re-judge it.
-        if (imageJudge.Score(picture) is not { } score || ImageCheck.Severity(score, Sensitivity.High) is not { } severity) return;
+        var pictures = EachPicture ? ScreenReader.Pictures(window) : null;
+        if (imageJudge.Score(picture, pictures) is not { } seen || ImageCheck.Severity(seen, Sensitivity.High) == null) return;
         // A faint match counts only when the screen's own words back it up.
         var texts = shown.Pieces.Select(piece => piece.Text).ToList();
-        var words = Excerpt.Readable(matcher, matcher.Count(shown.Text).Keys, texts);
+        var words = Excerpt.Readable(matcher, matcher.Count(shown.Text).Keys, texts).ToList();
+        var score = ImageCheck.Clothes(words) ? ImageCheck.Faint(seen) : seen;
+        if (ImageCheck.Severity(score, Sensitivity.High) is not { } severity) return;
         var supported = ImageCheck.Supports(words.Select(word => word.Text));
         var quiet = ImageCheck.Severity(score, sensitivity, supported) == null;
         var current = open is { } o && o.App == app && o.Site == shown.Site ? o.Entry : null;
@@ -248,7 +267,7 @@ public class MonitorLoop(Cloud cloud, Store store, IReadOnlyList<Word> words)
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput input);
 
     /// <summary>Writes the open entry, if there is one.</summary>
-    private void Record()
+    public void Record()
     {
         if (open is not { } done) return;
         open = null;

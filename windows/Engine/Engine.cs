@@ -6,8 +6,8 @@ namespace StayAccountable.Engine;
 
 // The C# twin of the Kotlin engine in /engine. Both must pass /spec/matching-cases.tsv.
 
-/// <summary>One entry of the word list. <see cref="Text"/> may be a phrase.</summary>
-public record Word(string Text, int Severity);
+/// <summary>One entry of the word list. <see cref="Text"/> may be a phrase. Chosen when a partner set its weight.</summary>
+public record Word(string Text, int Severity, bool Chosen = false);
 
 public static class WordList
 {
@@ -19,8 +19,8 @@ public static class WordList
             if (text.Trim().Length > 0) changes[text.Trim().ToLowerInvariant()] = severity;
         var list = words.ToList();
         var known = list.Select(w => w.Text).ToHashSet();
-        return list.Select(w => w with { Severity = changes.GetValueOrDefault(w.Text, w.Severity) }).Where(w => w.Severity > 0)
-            .Concat(changes.Where(c => !known.Contains(c.Key) && c.Value > 0).Select(c => new Word(c.Key, c.Value)))
+        return list.Select(w => changes.TryGetValue(w.Text, out var set) ? new Word(w.Text, set, true) : w).Where(w => w.Severity > 0)
+            .Concat(changes.Where(c => !known.Contains(c.Key) && c.Value > 0).Select(c => new Word(c.Key, c.Value, true)))
             .ToList();
     }
 
@@ -49,7 +49,11 @@ public class Matcher
         "bj s wholesale", "bj s club", "bj s restaurant", "bj s brewhouse", "cum laude", "ford escort",
         "police escort", "military escort", "armed escort", "escort mission", "oral b", "oral history",
         "oral surgery", "oral health", "oral hygiene", "naked eye", "cumming ga", "cumming georgia",
-        "cock a doodle", "blue tit", "blue tits",
+        "cock a doodle", "blue tit", "blue tits", "pussy willow", "pussy willows", "sex male female",
+        "moby dick", "dick cheney", "dick clark", "dick tracy", "dick van dyke", "dick s sporting goods",
+        "philip k dick", "spotted dick", "super bowl xxx", "chicken breast", "chicken breasts", "turkey breast",
+        "duck breast", "breast cancer", "breast milk", "breast pump", "same sex marriage", "sex offender", "sex ed",
+        "sex education", "sex discrimination", "sex trafficking",
     }.Select(phrase => phrase.Split(' ')).ToArray();
 
     // Keyed by the entry's plain tokens joined with spaces.
@@ -146,6 +150,9 @@ public static class Severity
     /** The most a word that health writing uses plainly counts for on a health or anatomy page: Medium. */
     public const int HealthCap = 7;
 
+    /** The most a screen can score when this is the strongest thing on it: the top of its level. */
+    public static int Ceiling(int strongest) => strongest >= 8 ? 10 : strongest >= 5 ? 7 : 4;
+
     private static readonly HashSet<string> Clinical = new()
     {
         "breast", "breasts", "nipple", "nipples", "vagina", "vulva", "clitoris", "clit", "penis", "testicles", "scrotum",
@@ -159,6 +166,10 @@ public static class Severity
 
     public static bool IsClinical(string word) => Clinical.Contains(word);
 
+    /** Whether a medium word beside a suspicious picture is enough for High. Not health words, clothes or affection. */
+    public static bool BacksPicture(string word) => word.Length > 0 && word != ScreenEntry.PictureWord
+        && !Clinical.Contains(word) && !Affection.Contains(word) && !ImageCheck.Worn.Contains(word);
+
     /** Two different health words on a screen. One alone turns up in too much other writing. */
     public static bool IsHealthPage(string screen) =>
         HealthWords.Matches(screen).Select(m => m.Value.ToLowerInvariant().TrimEnd('s')).Distinct().Take(2).Count() == 2;
@@ -169,12 +180,22 @@ public static class Severity
         @"\b(cartoons?|animated|animation|children['’]s|fairy ?tales?|puppets?|disney|pixar)\b",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    /** The model calls a kiss in a cartoon or a children's story explicit, so there "likely" does not raise the everyday words. */
-    public static int InContext(int severity, string? label, string word = "", string around = "") => label switch
+    /** An encyclopedia article is about its subject, not the thing itself: its words count HealthCap at most. */
+    public static int OnSite(int severity, string? site, bool chosen = false) =>
+        !chosen && site != null && (site == "wikipedia.org" || site.EndsWith(".wikipedia.org", StringComparison.Ordinal))
+            ? Math.Min(severity, HealthCap) : severity;
+
+    /** Only explicit context makes a word High; unclear holds it at Medium and harmless at Low, unless a partner chose its weight.
+        The model calls a kiss in a cartoon or a children's story explicit, so there "likely" does not raise the everyday words. */
+    // A sex toy is High wherever it is named, so unclear context does not hold these down.
+    private static readonly HashSet<string> Toys = ["dildo", "dildos", "vibrator", "vibrators", "sex toy", "sex toys", "butt plug", "butt plugs", "fleshlight"];
+
+    public static int InContext(int severity, string? label, string word = "", string around = "", bool chosen = false) => label switch
     {
         "likely" when Affection.Contains(word) && Story.IsMatch(around) => severity,
         "likely" => Math.Max(severity, 8),
-        "harmless" => severity >= 8 ? 5 : severity >= 5 ? 3 : severity,
+        "unclear" => chosen || Toys.Contains(word) ? severity : Math.Min(severity, 7),
+        "harmless" => severity >= 8 ? (chosen ? 5 : 4) : severity >= 5 ? 3 : severity,
         _ => severity,
     };
 }
@@ -190,9 +211,10 @@ public record Shot(long At, string Sketch, List<string> Words);
 
 /// <summary>
 /// Everything found on one screen, recorded as one entry. It scores the strongest item, plus half the
-/// second and a quarter of the third, up to 10. A repeat adds nothing, and neither does an item judged
+/// second and a quarter of the third, up to the top of the strongest item's level. A repeat adds nothing, and neither does an item judged
 /// harmless unless it is the strongest thing there. A screen of health or anatomy writing is held at Medium:
 /// the words it uses plainly count 7 at most, and so does the screen, unless something else there counts 5 or more.
+/// Words and picture are scored together: a medium word beside a suspicious picture is High, which neither is alone.
 /// </summary>
 public class ScreenEntry
 {
@@ -292,7 +314,11 @@ public class ScreenEntry
             if (ranked.Count == 0) return 0;
             var more = ranked.Skip(1).Where(i => i.Context != "harmless").ToList();
             var quarters = ranked[0].Severity * 4 + (more.Count > 0 ? more[0].Severity * 2 : 0) + (more.Count > 1 ? more[1].Severity : 0);
-            return Math.Min(quarters / 4, Held ? Engine.Severity.HealthCap : 10);
+            var score = Math.Min(quarters / 4, Engine.Severity.Ceiling(ranked[0].Severity));
+            var together = score is >= 5 and <= 7
+                && ranked.Any(i => i.Word == PictureWord && !i.Quiet && i.Severity >= 5)
+                && ranked.Any(i => i.Severity is >= 5 and <= 7 && i.Context != "harmless" && Engine.Severity.BacksPicture(i.Word));
+            return together ? 8 : score;
         }
     }
 }

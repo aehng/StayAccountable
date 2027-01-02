@@ -55,6 +55,30 @@ public static class ScreenReader
 
     public static string Read(IntPtr window) => Look(window).Text;
 
+    /// <summary>Where the pictures on a window are, measured from its top left. A browser's page is read as text,
+    /// so they are asked for separately.</summary>
+    public static List<Box> Pictures(IntPtr window)
+    {
+        try
+        {
+            var root = AutomationElement.FromHandle(window);
+            var frame = root.Current.BoundingRectangle;
+            var images = new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Image),
+                new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
+            var request = new CacheRequest();
+            request.Add(AutomationElement.BoundingRectangleProperty);
+            using (request.Activate())
+                return root.FindAll(TreeScope.Descendants, images).Cast<AutomationElement>()
+                    .Select(image => image.Cached.BoundingRectangle).Where(r => !r.IsEmpty && !frame.IsEmpty)
+                    .Select(r => new Box((int)(r.Left - frame.Left), (int)(r.Top - frame.Top), (int)(r.Right - frame.Left), (int)(r.Bottom - frame.Top)))
+                    .ToList();
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return [];
+        }
+    }
+
     public static Shown Look(IntPtr window)
     {
         var cache = new CacheRequest { TreeScope = TreeScope.Element };

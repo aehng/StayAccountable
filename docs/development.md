@@ -6,8 +6,7 @@
 - .NET 8 SDK for the Windows app
 - Node 22 or newer for the backend
 
-The Windows app carries the phone's two models. The context model is fetched by the Android build, so run
-`./gradlew :app:fetchModel` once before building `windows/`. The model library needs a recent Visual C++ runtime; the build copies it from
+The Windows app carries the phone's models, from `app/src/main/assets`. The model library needs a recent Visual C++ runtime; the build copies it from
 Visual Studio or the Build Tools when installed, and otherwise the program asks for the redistributable.
 
 ## Tests
@@ -55,7 +54,7 @@ The Windows program signs in with Google through `backend/web/desktop.html`, so 
 adb shell am broadcast -n com.example.stayaccountable/.debug.ContextEvalReceiver
 adb logcat -d -s ContextEval
 ```
-Each line is expected label, model label, score and milliseconds. Detection events carry `snippet`, `where`, `context` and `score`.
+Each line is expected label, model label, score and milliseconds. Detection events carry `snippet`, `where`, `context` and `score`. `context` is `likely`, `unclear` or `harmless` for a word, `picture` for a picture and `site` for a known adult website.
 
 ## Apps left unread and app use
 `users/{uid}/allowed/{id}`: `target` (package or site), `name`, `kind`, `reason`, `requestedAt` from the owner; `approved`, `decidedBy`, `decidedAt` from a partner, once; or `withdrawnAt` from the owner while it waits; `endedAt` from either to end an approval. Requests are never removed. A request also writes a `status` event `allow_requested` with `request`, which the worker turns into `reminders/{uid}_{id}` (server only).
@@ -63,7 +62,7 @@ Each line is expected label, model label, score and milliseconds. Detection even
 `users/{uid}/words/{word}`: `severity` 0 to 10 (0 is off), `by`, `updatedAt`, written by partners. `users/{uid}/suggestions/{word}`: `severity`, `reason`, `createdAt` from the owner.
 On a detection, `severity` is after context; `listed` is the list's level when it was lowered. Partners may add `fineAt`, `fineBy`.
 A screen with two different health or anatomy words is held at Medium (`Severity.isHealthPage`): anatomy words count 7 at most, unless another word or a picture counts 5 or more. On one website the entry remembers it while scrolling. The Windows app does not use this yet.
-`partners/{partnerUid}.preset`: `strict`, `balanced` (default), `relaxed` or `off`, set by that partner, says when flags alert them (`worker/src/visits.js`). `partners/{partnerUid}.alerts.breaks`: 0 (right away), 1 (daily summary, collected in `digests/` by the worker) or 2 (never), for Missing spells; the `high`, `medium` and `low` keys are only read to treat an old all-never choice as `off`.
+`partners/{partnerUid}.preset`: `strict` (shown as High), `balanced` (Medium), `relaxed` (Low, the default) or `off`, set by that partner, says when flags alert them (`worker/src/visits.js`). `partners/{partnerUid}.alerts.breaks`: 0 (right away), 1 (daily summary, collected in `digests/` by the worker) or 2 (never), for Missing spells; the `high`, `medium` and `low` keys are only read to treat an old all-never choice as `off`.
 Flags carry `visit`, a random ID shared by screens of one visit, and the worker adds `alerts.{partnerUid}` (`what`, `preset`, `why`). Open visits are in `visits/` (server only).
 `returnCode`: an invite the partner made so the link goes both ways.
 `users/{uid}.phone`: optional, for partners to call or text. `status` events `help` (with `message`) and `watch_only`.

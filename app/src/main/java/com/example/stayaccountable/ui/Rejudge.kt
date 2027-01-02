@@ -24,7 +24,7 @@ fun rejudge(event: Event, level: Sensitivity): Event? {
     if (picture == null) return severity?.let { event.copy(severity = it, quiet = false) }
     val left = event.items.mapNotNull { if (it !== picture) it else severity?.let { level -> it.copy(severity = level, quiet = false) } }
     if (left.isEmpty()) return null
-    val judged = event.copy(items = left, severity = Formula.score(left.map { Formula.Part(it.severity, it.context, it.health) }))
+    val judged = event.copy(items = left, severity = Formula.score(left.map { Formula.Part(it.severity, it.context, it.health, it.word) }))
     if (severity != null) return judged.copy(quiet = false, picture = judged.word != "picture")
     val screens = event.screens.map { it.copy(words = it.words - "picture") }.filter { it.words.isNotEmpty() }
     return judged.copy(picture = false, screens = screens)

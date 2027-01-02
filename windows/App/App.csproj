@@ -19,13 +19,13 @@
     <ProjectReference Include="../Engine/Engine.csproj" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.22.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
-    <None Include="../../spec/wordlists/default.csv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../spec/wordlists/default.csv;../../spec/wordlists/adult-sites.bin" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../app/google-services.json" Condition="Exists('../../app/google-services.json')" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <!-- The phone's two models. The Android build fetches the context model and checks it (app/build.gradle.kts). -->
+  <!-- The phone's models. -->
   <ItemGroup>
-    <None Include="../../app/src/main/assets/image.onnx" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../app/build/context-model/context.onnx;../../app/build/context-model/context-vocab.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../app/src/main/assets/image.onnx;../../app/src/main/assets/image-second.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../app/src/main/assets/context.onnx;../../app/src/main/assets/context-vocab.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The C++ runtime the model library needs, carried with the program. Not every PC has a recent one. -->
   <ItemGroup>
@@ -36,8 +36,5 @@
   <!-- A release without it would not check anything on a PC that lacks a recent one. -->
   <Target Name="NeedVCRuntime" BeforeTargets="Build" Condition="'$(Configuration)' == 'Release' And '@(VCRuntime)' == ''">
     <Error Text="No Visual C++ runtime to ship. Build releases on a PC with Visual Studio or its Build Tools." />
-  </Target>
-  <Target Name="NeedContextModel" BeforeTargets="Build" Condition="!Exists('../../app/build/context-model/context.onnx')">
-    <Error Text="The context model is missing. Run: gradlew :app:fetchModel" />
   </Target>
 </Project>

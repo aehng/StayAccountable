@@ -21,11 +21,13 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.stayaccountable.App
+import com.example.stayaccountable.BuildConfig
 import com.example.stayaccountable.R
 import com.example.stayaccountable.data.Repo
 import com.example.stayaccountable.ui.MainActivity
 import com.example.stayaccountable.ui.PhoneActivity
 import com.google.firebase.firestore.ListenerRegistration
+import com.stayaccountable.engine.AdultSites
 import com.stayaccountable.engine.AppSession
 import com.stayaccountable.engine.AppSessions
 import com.stayaccountable.engine.Box
@@ -61,6 +63,7 @@ class MonitorService : AccessibilityService() {
     private lateinit var thread: HandlerThread
     private lateinit var worker: Handler
     private lateinit var baseWords: List<Word>
+    private val adultSites by lazy { AdultSites(assets.open("adult-sites.bin").use { it.readBytes() }) }
     @Volatile private lateinit var matcher: Matcher
     private var weights: ListenerRegistration? = null
     private var pictureLevel: ListenerRegistration? = null
@@ -232,13 +235,17 @@ class MonitorService : AccessibilityService() {
         if (app == packageName || app == SYSTEM_UI) return
         if (Health.watchOnly(this) || skips.skipsApp(app) || onSkippedSite(app, root)) return
         reader.look { picture ->
-            val score = imageJudge.score(picture) ?: return@look
+            val pictures = ArrayList<Box>()
+            if (BuildConfig.EACH_PICTURE) rootInActiveWindow?.let { pictureBoxes(it, pictures, intArrayOf(MAX_NODES)) }
+            val seen = imageJudge.score(picture, pictures) ?: return@look
             // Anything the most sensitive level would flag is saved, so that changing level can re-judge it.
-            val severity = ImageCheck.severity(score, Sensitivity.HIGH) ?: return@look
+            if (ImageCheck.severity(seen, Sensitivity.HIGH) == null) return@look
             // A faint match counts only when the screen's own words back it up.
             val texts = lastRead?.takeIf { it.first == app }?.second.orEmpty()
             val words = Excerpt.readable(matcher, matcher.count(texts.joinToString("") { it + "\n" }).keys, texts)
             val supported = ImageCheck.supports(words.map { it.word })
+            val score = if (ImageCheck.clothes(words)) ImageCheck.faint(seen) else seen
+            val severity = ImageCheck.severity(score, Sensitivity.HIGH) ?: return@look
             val quiet = ImageCheck.severity(score, pictureSensitivity, supported) == null
             val site = siteOf(app, rootInActiveWindow)
             val current = open?.takeIf { it.app == app && it.site == site }
@@ -322,7 +329,8 @@ class MonitorService : AccessibilityService() {
         val site = siteOf(app, rootInActiveWindow)
         var current = open?.takeIf { it.app == app && it.site == site }
         // Every word is noted, so that the same ones do not start another entry for a minute.
-        val fresh = found.keys.count { repeats.allow(it.word, app, site) } > 0
+        val adult = (site != null && adultSites.contains(site)) || AdultSites.notice(seen.map { it.text })
+        val fresh = (found.keys.map { it.word } + listOfNotNull(AdultSites.WORD.takeIf { adult })).count { repeats.allow(it, app, site) } > 0
         if (current == null && fresh) {
             current = start(app, site, label)
             // So that a picture on the same screen lands in the same entry.
@@ -337,6 +345,9 @@ class MonitorService : AccessibilityService() {
             val here = if (!first && found.keys.any { !current.entry.has(it.word) }) sketch(boxes) else null
             val other = here != null && here != current.entry.sketch
             val added = ArrayList<String>()
+            if (adult && !current.entry.has(AdultSites.WORD)) {
+                current.entry.add(AdultSites.WORD, AdultSites.SEVERITY, AdultSites.SEVERITY, 1, mapOf("context" to AdultSites.CONTEXT))
+            }
             // Scrolled down, an article loses its health words; on one website the entry remembers them.
             val healthScreen = Severity.isHealthPage(screen)
             if (healthScreen) current.health = true
@@ -352,7 +363,8 @@ class MonitorService : AccessibilityService() {
                 val detail = if (health) described + ("health" to true) else described
                 judged += "${word.word}:${detail["context"]}:${detail["score"]}"
                 // Explicit context makes it high and harmless context lowers it.
-                val severity = Severity.inContext(word.severity, detail["context"] as? String, word.word, detail["snippet"] as? String ?: "")
+                val inContext = Severity.inContext(word.severity, detail["context"] as? String, word.word, detail["snippet"] as? String ?: "", word.chosen)
+                val severity = Severity.onSite(inContext, site, word.chosen)
                 if (known) current.entry.offer(word.word, severity, word.severity, detail)
                 else {
                     current.entry.add(word.word, severity, word.severity, times, detail)
@@ -496,6 +508,14 @@ class MonitorService : AccessibilityService() {
         // A label that only repeats the text would count every word twice.
         node.contentDescription?.toString()?.let { if (it != node.text?.toString()) out.add(Seen(it, path, node.isEditable, box)) }
         for (i in 0 until node.childCount) node.getChild(i)?.let { collect(it, path, out, budget, boxes) }
+    }
+
+    private fun pictureBoxes(node: AccessibilityNodeInfo, out: MutableList<Box>, budget: IntArray) {
+        if (budget[0]-- <= 0 || !node.isVisibleToUser) return
+        if (node.className?.toString()?.let { it.endsWith("Image") || it.endsWith("ImageView") } == true) {
+            out.add(box(Rect().also(node::getBoundsInScreen)))
+        }
+        for (i in 0 until node.childCount) node.getChild(i)?.let { pictureBoxes(it, out, budget) }
     }
 
     private fun appLabel(app: String): String = runCatching {

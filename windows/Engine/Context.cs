@@ -7,16 +7,22 @@ namespace StayAccountable.Engine;
 /// <summary>Label is "likely", "harmless" or "unclear"; Score is above zero when the model leans explicit.</summary>
 public record Judgment(string Label, float Score);
 
-/// <summary>Second opinion on a match. The margin is the classifier's log-odds that the words around it are explicit.</summary>
-public class ContextJudge(Func<string, float> margin)
+/// <summary>
+/// Second opinion on a match. The model answers three numbers for the words around it: ordinary, about sex or the
+/// body without being pornographic, and explicit.
+/// </summary>
+public class ContextJudge(Func<string, float[]> model)
 {
-    // 0.9996 as a probability.
-    private const float Likely = 7.8f;
+    private const float Likely = 0f, Leaning = -1f;
 
     public Judgment Judge(string text)
     {
-        var score = margin(text);
-        return new Judgment(score >= Likely ? "likely" : score < 0 ? "harmless" : "unclear", score);
+        var said = model(text);
+        var (ordinary, between, explicitly) = (said[0], said[1], said[2]);
+        // The log-odds that it is explicit.
+        var most = Math.Max(ordinary, between);
+        var score = explicitly - (most + MathF.Log(1 + MathF.Exp(Math.Min(ordinary, between) - most)));
+        return new Judgment(score >= Likely ? "likely" : ordinary > between && score < Leaning ? "harmless" : "unclear", score);
     }
 }
 

@@ -1,5 +1,3 @@
-import java.security.MessageDigest
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -24,14 +22,14 @@ android {
 
         // -PfirebaseEmulator=true points the app at local emulators (reach them with `adb reverse`).
         buildConfigField("boolean", "USE_EMULATOR", (providers.gradleProperty("firebaseEmulator").orNull == "true").toString())
+        // Also check each picture on the screen by itself. Off unless asked for, while its cost is weighed.
+        buildConfigField("boolean", "EACH_PICTURE", (providers.gradleProperty("eachPicture").orNull == "true").toString())
     }
 
     buildFeatures { buildConfig = true }
 
     // The word list is shared with the other clients.
     sourceSets["main"].assets.srcDir(rootProject.file("spec/wordlists"))
-
-    sourceSets["main"].assets.srcDir("build/context-model")
 
     // Stored as it is, so the model can be read straight from the installed app.
     androidResources { noCompress += "onnx" }
@@ -54,31 +52,6 @@ android {
         jvmToolchain(17)
     }
 }
-
-// The context classifier: eliasalbouzidi/distilbert-nsfw-text-classifier (Apache 2.0), as the compressed
-// ONNX copy published by jdp8. Fetched at build time at a fixed revision and checked.
-val fetchModel by tasks.registering {
-    val base = "https://huggingface.co/jdp8/distilbert-nsfw-text-classifier/resolve/c8578cfc1f8a99098682c715aa1194b7ae506aae"
-    val files = mapOf(
-        "onnx/model_int8.onnx" to ("context.onnx" to "1ab89445dea26129bac038cd6e8c65f220ef2150cc56ede854c807cadfbb3bc7"),
-        "vocab.txt" to ("context-vocab.txt" to "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"),
-    )
-    val folder = layout.buildDirectory.dir("context-model")
-    inputs.property("files", files.values.map { it.second })
-    outputs.dir(folder)
-    doLast {
-        for ((remote, local) in files) {
-            val file = folder.get().file(local.first).asFile
-            uri("$base/$remote").toURL().openStream().use { input -> file.outputStream().use(input::copyTo) }
-            val actual = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
-            if (actual != local.second) {
-                file.delete()
-                throw GradleException("$remote does not match its checksum: $actual")
-            }
-        }
-    }
-}
-tasks.named("preBuild") { dependsOn(fetchModel) }
 
 dependencies {
     // Runs the context classifier on the phone.

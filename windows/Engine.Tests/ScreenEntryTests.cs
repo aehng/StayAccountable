@@ -23,6 +23,25 @@ public class ScreenEntryDetailTests
         Assert.Null(With(("lingerie", 6, null)).Screens);
     }
 
+    [Theory]
+    [InlineData("fetish", null, false, 8)]
+    [InlineData("vibrator", null, false, 7)]
+    [InlineData("lingerie", null, false, 7)]
+    [InlineData("fetish", null, true, 6)]
+    public void AMediumWordAndASuspiciousPictureTogetherAreHigh(string word, string? context, bool quiet, int expected)
+    {
+        var entry = With((word, 6, context));
+        entry.Picture(5, 0.5, quiet);
+        Assert.Equal(expected, entry.Severity);
+    }
+
+    [Theory]
+    [InlineData("dildo", "unclear", 9)]
+    [InlineData("dildo", "harmless", 4)]
+    [InlineData("porn", "unclear", 7)]
+    public void ASexToyStaysHighWhenItsContextIsUnclear(string word, string label, int expected) =>
+        Assert.Equal(expected, Severity.InContext(9, label, word));
+
     [Fact]
     public void ItemsJudgedHarmlessAddNothingOnTopOfAnother() =>
         Assert.Equal(6, With(("lingerie", 6, null), ("sex", 5, "harmless"), ("breast", 3, "harmless")).Severity);
@@ -32,7 +51,8 @@ public class ScreenEntryDetailTests
     {
         var entry = With(("bikini", 2, null), ("lingerie", 6, null));
         entry.Picture(5, 0.5);
-        Assert.Equal(9, entry.Severity);
+        // Nothing on it is High, so it cannot add up to High.
+        Assert.Equal(7, entry.Severity);
         Assert.True(entry.HasPicture);
         Assert.Equal("lingerie", entry.Lead);
     }
@@ -64,7 +84,11 @@ public class ScreenEntryDetailTests
     {
         Assert.Equal(8, Severity.InContext(2, "likely"));
         Assert.Equal(10, Severity.InContext(10, "likely"));
-        Assert.Equal(5, Severity.InContext(9, "harmless"));
+        Assert.Equal(4, Severity.InContext(9, "harmless"));
+        Assert.Equal(7, Severity.InContext(10, "unclear"));
+        Assert.Equal(9, Severity.InContext(9, null));
+        Assert.Equal(9, Severity.InContext(9, "unclear", chosen: true));
+        Assert.Equal(5, Severity.InContext(9, "harmless", chosen: true));
         Assert.Equal(3, Severity.InContext(7, "harmless"));
         Assert.Equal(4, Severity.InContext(4, "harmless"));
         Assert.Equal(7, Severity.InContext(7, "unclear"));

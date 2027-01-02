@@ -56,7 +56,7 @@ const choices = (labels, selected, pick) => h('div', { class: 'choices' },
 const input = (props) => h('input', props);
 // The app, and the website when it was a browser.
 const inApp = (e) => (e.site ? `${e.app} · ${e.site}` : e.app);
-const what = (e) => (e.context === 'picture' ? 'picture' : e.picture ? 'words and picture' : e.items?.length > 1 ? 'words' : 'word');
+const what = (e) => (e.context === 'picture' ? 'picture' : e.context === 'site' ? 'adult website' : e.picture ? 'words and picture' : e.items?.length > 1 ? 'words' : 'word');
 const times = (i) => (i.count > 1 && i.word !== 'picture' ? ` ×${i.count}` : '');
 const severityTag = (severity) => (severity >= 8 ? ['high', 'High'] : severity >= 5 ? ['medium', 'Medium'] : ['low', 'Low']);
 const level = (severity) => (severity <= 0 ? 0 : severity < 5 ? 1 : severity < 8 ? 2 : 3);
@@ -136,7 +136,7 @@ const state = { people: new Map(), partners: [], myPhone: '', filter: 0, find: '
 let stops = [];
 
 function watchPerson(uid, email) {
-  const data = { uid, email, events: [], held: new Map(), devices: [], allDevices: [], allowed: [], usage: [], words: new Map(), suggestions: [], preset: 'balanced', pictureLevel: 'high', name: '', phone: '', alerts: ALERT_DEFAULTS, stops: [] };
+  const data = { uid, email, events: [], held: new Map(), devices: [], allDevices: [], allowed: [], usage: [], words: new Map(), suggestions: [], preset: 'relaxed', pictureLevel: 'high', name: '', phone: '', alerts: ALERT_DEFAULTS, stops: [] };
   const listen = (ref, apply) => data.stops.push(onSnapshot(ref, (snapshot) => { apply(snapshot); render(); }, failed));
   const at = (name) => collection(db, 'users', uid, name);
   const docs = (snapshot) => snapshot.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
@@ -538,7 +538,7 @@ function formulaCards(event, shown) {
   const recorded = event.items?.length ? event.items : [event];
   const parts = recorded.map((i) => ({ ...i }));
   const told = event.alerts?.[auth.currentUser.uid];
-  const label = (p) => (p.context === 'picture' ? 'A picture' : shown ? `“${p.word}”` : 'A listed word');
+  const label = (p) => (p.context === 'picture' ? 'A picture' : p.context === 'site' ? 'An adult website' : shown ? `“${p.word}”` : 'A listed word');
   return [
     card(
       h('b', {}, `What made up the score: ${event.severity} of 10`),
@@ -591,7 +591,7 @@ function aboutEntry(data, event, open) {
   return [
     picture ? muted('Swimwear and underwear, such as in a shop, can set off a picture flag.')
       : card(
-        h('b', {}, { likely: 'Context looks explicit', harmless: 'Context may be harmless', unclear: 'Context is unclear' }[event.context] ?? 'Context was not judged'),
+        h('b', {}, { likely: 'Context looks explicit', harmless: 'Context may be harmless', unclear: 'Context is unclear', site: 'The website is a known adult site' }[event.context] ?? 'Context was not judged'),
         muted(moved ? `Counted as ${tag[1]}, not ${severityTag(event.listed)[1]}. It still shows here.`
           : 'The phone’s own guess. It never hides a match, but it can count it higher or lower.'),
         open && event.where && muted(`On screen: ${event.where}`)),
@@ -744,9 +744,9 @@ const devicesScreen = (data) => [
 ];
 
 const PICTURE_LEVELS = [
-  ['high', 'Most sensitive', 'Flags most swimwear being worn and much underwear when the screen also has a word from the list. Wrong more often.'],
-  ['medium', 'Middle', 'Fewer false alarms. Misses some swimwear and revealing pictures.'],
-  ['low', 'Least sensitive', 'Only what the phone is very sure of. Misses the most.'],
+  ['high', 'High', 'Also flags swimwear and underwear being worn, as Medium, when the screen has a word from the list. Wrong more often.'],
+  ['medium', 'Medium', 'As High, but skips the faintest matches. Misses some swimwear and revealing pictures.'],
+  ['low', 'Low', 'Only pictures that both checks on the device find explicit.'],
 ];
 
 function pictureCard(data) {

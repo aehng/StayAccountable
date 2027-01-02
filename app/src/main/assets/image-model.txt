@@ -2,3 +2,7 @@ image.onnx is OwenElliott/image-safety-classifier-xs from Hugging Face (MIT lice
 (Apache 2.0) finetune, shrunk to 8-bit integers with onnxruntime's static quantisation of its
 convolution and matrix layers, calibrated on 100 COCO validation photos.
 Input "image": 1x3x224x224, pixel values 0 to 255. Output: gore, explicit, neither.
+
+image-second.onnx is Marqo/nsfw-image-detection-384 from Hugging Face (Apache 2.0), a ViT-tiny, shrunk to
+8-bit integers with onnxruntime's dynamic quantisation. It is asked only when image.onnx is suspicious.
+Input "image": 1x3x384x384, pixel values 0 to 255. Output: explicit, safe.

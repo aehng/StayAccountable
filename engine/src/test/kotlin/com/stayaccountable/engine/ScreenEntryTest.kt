@@ -9,15 +9,44 @@ class ScreenEntryTest {
         add(word, severity, listed, count, label?.let { mapOf<String, Any>("context" to it) } ?: emptyMap())
 
     @Test
-    fun `a shop page adds half the second and a quarter of the third`() {
-        val entry = ScreenEntry().apply { word("bikini", 2); word("lingerie", 6); picture(5, 0.5) }
-        assertEquals(9, entry.severity)
+    fun `a second and third thing add to the score, within the strongest one's level`() {
+        assertEquals(6, ScreenEntry().apply { word("bikini", 2); word("nude", 5) }.severity)
+        assertEquals(10, ScreenEntry().apply { word("bikini", 2); word("sex", 8, "likely"); picture(5, 0.5) }.severity)
+    }
+
+    @Test
+    fun `a lingerie shop is medium however many of its words are listed`() {
+        assertEquals(7, ScreenEntry().apply { word("lingerie", 6); word("bra", 5); word("panties", 5); picture(5, 0.5) }.severity)
     }
 
     @Test
     fun `a medical page repeating a harmless word stays low`() {
         val entry = ScreenEntry().apply { word("sex", 3, "harmless", count = 40, listed = 7) }
         assertEquals(3, entry.severity)
+    }
+
+    @Test
+    fun `a medium word and a suspicious picture together are high`() {
+        val entry = ScreenEntry().apply { word("fetish", 6); picture(5, 0.5) }
+        assertEquals(8, entry.severity)
+        val parts = listOf(Formula.Part(6, null, word = "fetish"), Formula.Part(5, "picture", word = "picture"))
+        assertEquals(8, Formula.score(parts))
+        assertEquals("6 + 5÷2 = 8.5, raised to 8 because the words and the picture agree", Formula.arithmetic(parts))
+    }
+
+    @Test
+    fun `health words, clothes and harmless words do not make a picture high`() {
+        assertEquals(7, ScreenEntry().apply { word("vibrator", 6); picture(5, 0.5) }.severity)
+        assertEquals(7, ScreenEntry().apply { word("lingerie", 6); picture(5, 0.5) }.severity)
+        assertEquals(6, ScreenEntry().apply { word("fetish", 6, "harmless") }.severity)
+        assertEquals(6, ScreenEntry().apply { word("fetish", 6); picture(5, 0.5, quiet = true) }.severity)
+    }
+
+    @Test
+    fun `a sex toy stays high when its context is unclear`() {
+        assertEquals(9, Severity.inContext(9, "unclear", "dildo"))
+        assertEquals(4, Severity.inContext(9, "harmless", "dildo"))
+        assertEquals(7, Severity.inContext(9, "unclear", "porn"))
     }
 
     @Test
@@ -41,8 +70,8 @@ class ScreenEntryTest {
     }
 
     @Test
-    fun `low words alone never reach high`() {
-        assertEquals(7, ScreenEntry().apply { word("a", 4); word("b", 4); word("c", 4); word("d", 4) }.severity)
+    fun `low words alone stay low`() {
+        assertEquals(4, ScreenEntry().apply { word("a", 4); word("b", 4); word("c", 4); word("d", 4) }.severity)
     }
 
     @Test
@@ -63,7 +92,7 @@ class ScreenEntryTest {
         assertEquals("lingerie", fields["word"])
         assertEquals("our lingerie range", fields["snippet"])
         assertEquals("unclear", fields["context"])
-        assertEquals(9, fields["severity"])
+        assertEquals(7, fields["severity"])
         assertEquals(true, fields["picture"])
         assertEquals(listOf("lingerie", "picture", "bikini"), (fields["items"] as List<*>).map { (it as Map<*, *>)["word"] })
     }
